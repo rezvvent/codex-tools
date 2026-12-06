@@ -12,7 +12,7 @@ struct CLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "codex-switchboard",
         abstract: "Manage isolated Codex profiles, quota and local API access.",
-        version: "0.2.0",
+        version: "0.2.1",
         subcommands: [ProfilesCommand.self, Login.self, Logout.self, Use.self, Run.self, Quota.self, Status.self,
                       RulesCommand.self, GatewayCommand.self, LogsCommand.self, BackupCommand.self, Doctor.self, ServiceCommand.self]
     )
@@ -338,7 +338,7 @@ struct Run: AsyncParsableCommand {
                 if let project { request["project"] = .string(project) }
                 let spec = try await client.cli(.prepareCLI, request, options: options).decoded(PreparedSpec.self)
                 let working = project != nil ? spec.project?.path ?? cwd : cwd
-                let account = try FileLease(paths.activityLock(spec.profile.id), survivesExec: true)
+                let account = try FileLease(paths.activityLock(spec.profile.id), shared: true, survivesExec: true)
                 let directory = try FileLease(paths.projectLock(spec.project?.path ?? working),
                                               shared: spec.project?.sharedAccess == true, survivesExec: true)
                 let view = try await client.cli(.overview, options: options).decoded(WorkspaceView.self)

@@ -285,7 +285,8 @@ final class AppModel {
         perform(profile: profile) {
             defer { if opensClient { self.openingClient = false } }
             let desktop = if opensClient && target == .desktop { try await DesktopLauncher.applicationURL() } else { nil as URL? }
-            _ = try await self.call(.select, ["id": self.id(profile.id), "target": .string(target.rawValue)])
+            _ = try await self.call(.select, ["id": self.id(profile.id), "target": .string(target.rawValue),
+                                              "prepareDesktop": .bool(desktop != nil)])
             if let desktop { try await DesktopLauncher.open(desktop, profileID: profile.id) }
             if opensClient && target == .cli { try self.openCLI(profileID: profile.id) }
             self.message = self.t("Default updated · ", "Профиль по умолчанию обновлён · ") + self.targetName(target) +

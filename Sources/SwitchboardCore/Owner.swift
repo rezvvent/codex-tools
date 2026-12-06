@@ -285,7 +285,9 @@ package actor Owner {
         case .workspaces: return try JSON.encode(await profiles.workspaces(id()))
         case .switchWorkspace:
             return try JSON.encode(await profiles.switchWorkspace(id(), accountID: string("account"), allowBrowser: values["browser"].bool == true))
-        case .select: return try JSON.encode(await sessions.choose(id(), target: target(), projectID: optionalID("project")))
+        case .select:
+            return try JSON.encode(await sessions.choose(id(), target: target(), projectID: optionalID("project"),
+                                                         prepareDesktop: values["prepareDesktop"].bool ?? true))
         case .previous: return try JSON.encode(await sessions.previous(target: target(), project: optionalID("project")))
         case .prepareCLI:
             return try JSON.encode(await sessions.prepareCLI(profile: optionalID("id"), project: optionalID("project"), cwd: string("cwd")))

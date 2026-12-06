@@ -531,7 +531,7 @@ struct ReleaseManifest: Codable, Sendable {
 
 enum Updates {
     private struct Signed: Decodable { let payload: Data; let signature: Data }
-    private static let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
+    static let installedVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.1"
     private static let base = (Bundle.main.infoDictionary?["SwitchboardUpdateBase"] as? String).flatMap(URL.init(string:))
     private static let key = (Bundle.main.infoDictionary?["SwitchboardUpdateKey"] as? String).flatMap { Data(base64Encoded: $0) }
     static var isConfigured: Bool { base?.scheme == "https" && key?.count == 32 }
@@ -550,7 +550,7 @@ enum Updates {
         guard release.artifact.scheme == "https", release.artifact.host == base.host,
               release.artifact.user == nil, release.artifact.password == nil, release.artifact.pathExtension == "dmg",
               release.sha256.wholeMatch(of: /[a-fA-F0-9]{64}/) != nil else { throw Failure.integrity }
-        return release.version.compare(installed, options: [.numeric]) == .orderedDescending ? release : nil
+        return release.version.compare(installedVersion, options: [.numeric]) == .orderedDescending ? release : nil
     }
 
     static func download(_ release: ReleaseManifest) async throws -> URL {

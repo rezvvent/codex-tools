@@ -379,11 +379,16 @@ package actor Profiles {
         apiGeneration[id] = server.generation
     }
 
-    package func ready(_ id: UUID, fresh: Bool = false) async throws -> (Profile, AppServer) {
+    package func workProfile(_ id: UUID) throws -> Profile {
         guard !editing.contains(id), attempt?.profileID != id, entering != id else { throw Failure.busy }
         let profile = try store.profile(id)
         guard profile.kind != .organization else { throw Failure.unsupported }
         guard profile.eligibleForWork else { throw profile.availability == .denied ? Failure.forbidden : Failure.authentication }
+        return profile
+    }
+
+    package func ready(_ id: UUID, fresh: Bool = false) async throws -> (Profile, AppServer) {
+        let profile = try workProfile(id)
         let server = try await runtimes.server(for: id, settings: store.settings())
         guard !editing.contains(id), attempt?.profileID != id, entering != id,
               let current = try? store.profile(id), current.eligibleForWork,

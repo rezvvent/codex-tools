@@ -38,7 +38,7 @@ struct ModalBody: View {
             case .about:
                 SheetLayout(title: model.t("About Codex Switchboard", "О Codex Switchboard")) {
                     BrandMark(size: 63)
-                    Text("Codex Switchboard 0.1.0").font(.title2.weight(.semibold))
+                    Text("Codex Switchboard \(Updates.installedVersion)").font(.title2.weight(.semibold))
                     Text(model.t("Native account, project and quota management for Codex on macOS.", "Менеджер профилей, проектов и квот Codex для macOS."))
                     Text(model.t("macOS 14+ · Swift 6 · arm64 and x86_64", "macOS 14+ · Swift 6 · arm64 и x86_64"))
                         .foregroundStyle(.secondary)

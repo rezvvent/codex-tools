@@ -149,7 +149,17 @@ private func project(_ name: String, paths: WorkspacePaths, owner: Owner) async 
         #expect(launch["runtime"]["home"].string == (try paths.home(personal.id)).path)
         #expect(launch["runtime"]["home"].string != (try paths.home(work.id)).path)
 
-        _ = try await invoke(owner, .select, fields(work.id).merging(["target": .string("cli")]) { current, _ in current })
+        do {
+            let legacyCLI = try FileLease(paths.activityLock(work.id))
+            defer { withExtendedLifetime(legacyCLI) {} }
+            let selection = try await invoke(owner, .select, ["id": .string(work.id.uuidString), "target": .string("cli")])
+                .decoded(Selection.self)
+            #expect(selection.profileID == work.id)
+            let desktop = try await invoke(owner, .select, ["id": .string(work.id.uuidString), "target": .string("desktop"),
+                                                            "prepareDesktop": .bool(false)]).decoded(Selection.self)
+            #expect(desktop.profileID == work.id)
+            await #expect(throws: Failure.busy) { _ = try await invoke(owner, .prepareCLI, ["cwd": .string(folder.path)]) }
+        }
         let switched = try await invoke(owner, .prepareCLI, ["cwd": .string(folder.path)])
         #expect(switched["profile"]["id"].string == work.id.uuidString)
         #expect(switched["runtime"]["home"].string == (try paths.home(work.id)).path)
@@ -375,6 +385,8 @@ func realCodexHandshakeSchemaAndTwoEmptyHomes() async throws {
     } catch { await owner.close(); throw error }
     await owner.close()
 
+    let quotaRead = try FileLease(paths.activityLock(id), shared: true)
+    defer { withExtendedLifetime(quotaRead) {} }
     let child = Process()
     child.executableURL = URL(fileURLWithPath: "/usr/bin/script")
     child.arguments = ["-q", "/dev/null", cli.path, "run", "--profile", id.uuidString,

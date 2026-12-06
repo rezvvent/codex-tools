@@ -142,7 +142,7 @@ scripts/package-macos --with-gateway
 | Output | Location |
 | --- | --- |
 | Universal app bundle | `dist/Codex Switchboard.app` |
-| Universal disk image and SHA-256 | `dist/Codex-Switchboard-0.1.0-universal.dmg` and `.dmg.sha256` |
+| Universal disk image and SHA-256 | `dist/Codex-Switchboard-<version>-universal.dmg` and `.dmg.sha256` |
 | CLI and headless gateway | `dist/codex-switchboard` and `dist/switchboard-gateway` |
 
 For Xcode, open `CodexSwitchboard.xcodeproj` and choose the **CodexSwitchboard** scheme. The macOS workflow tests SwiftPM, packaging, gateway streaming, and the offline interface with XCUITest. [macOS workflow](.github/workflows/macos.yml)

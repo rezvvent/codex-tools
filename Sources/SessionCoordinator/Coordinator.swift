@@ -83,7 +83,7 @@ package actor Coordinator {
         target.rawValue + ":" + (project?.uuidString ?? "")
     }
 
-    package func choose(_ id: UUID, target: Target, projectID: UUID? = nil) async throws -> Selection {
+    package func choose(_ id: UUID, target: Target, projectID: UUID? = nil, prepareDesktop: Bool = true) async throws -> Selection {
         guard !stopping, [.embedded, .cli, .desktop, .api].contains(target) else { throw Failure.unsupported }
         let key = selectionKey(target, project: projectID)
         let token = (manualGeneration[key] ?? 0) + 1
@@ -91,7 +91,14 @@ package actor Coordinator {
         manualPending.insert(key)
         defer { if manualGeneration[key] == token { manualPending.remove(key) } }
         let before = try store.selection(target, projectID: projectID)
-        let lease = try FileLease(paths.activityLock(id), shared: true)
+        let preparesDesktop = target == .desktop && prepareDesktop
+        let lease: FileLease?
+        do {
+            lease = try FileLease(paths.activityLock(id), shared: true)
+        } catch Failure.busy where target != .api && !preparesDesktop {
+            // Older CLI sessions hold an exclusive lease. Verify the account on the next launch.
+            lease = nil
+        }
         defer { withExtendedLifetime(lease) {} }
         let profile: Profile
         if target == .api {
@@ -99,12 +106,18 @@ package actor Coordinator {
             guard profile.kind != .chatGPT && profile.eligibleForWork && profile.api != nil else { throw Failure.authentication }
             _ = try await profiles.apiKey(id)
         } else {
-            let (current, server) = try await profiles.ready(id, fresh: target == .desktop)
-            profile = current
+            let server: AppServer?
+            if lease != nil {
+                (profile, server) = try await profiles.ready(id, fresh: target == .desktop)
+            } else {
+                profile = try await profiles.workProfile(id)
+                guard profile.scope != nil else { throw Failure.authentication }
+                server = nil
+            }
             if target == .cli || target == .desktop {
                 guard profile.multiWorkspaceHome != true else { throw Failure.unsupported }
             }
-            if target == .desktop { try await server.prepareDesktopConfiguration() }
+            if preparesDesktop, let server { try await server.prepareDesktopConfiguration() }
         }
         guard !stopping, manualGeneration[key] == token, profile.eligibleForWork else { throw Failure.conflict }
         if let projectID, let project = try store.projects().first(where: { $0.id == projectID }),
@@ -114,7 +127,7 @@ package actor Coordinator {
 
     package func previous(target: Target, project: UUID?) async throws -> Selection {
         guard let id = try store.selection(target, projectID: project).previousID else { throw Failure.notFound }
-        return try await choose(id, target: target, projectID: project)
+        return try await choose(id, target: target, projectID: project, prepareDesktop: false)
     }
 
     package func project(_ id: UUID) throws -> Project {

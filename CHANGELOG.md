@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- Save the selected profile for future sessions while an older Codex CLI session holds its profile lock.
+- Let new Codex CLI sessions share the profile lock with account selection and quota checks. Project access and credential changes still use their own locks.
+- Prepare the Codex Desktop configuration when opening Desktop. Swiping to select a profile only updates the default.
+
 ## 0.2.0
 
 ### Added
