@@ -1,0 +1,92 @@
+#!/bin/bash
+set -euo pipefail
+
+image="${1:-switchboard-gateway:local}"
+docker run --rm -i --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=32m,mode=1777 \
+    --entrypoint /bin/bash "$image" -s <<'SH'
+set -euo pipefail
+umask 077
+scratch="$(mktemp -d)"
+client=1623B9C1-F85D-4C6C-B2C4-6C43468FAE48
+inference=fixture-container-client-key
+admin=fixture-container-admin-key
+replacement=fixture-container-rotated-key
+port=18427
+printf '%s\n' fixture-container-upstream-key > "$scratch/api"
+printf '%s\n' "$admin" > "$scratch/admin"
+printf '%s\n' "$inference" > "$scratch/client"
+
+cat > "$scratch/config.json" <<JSON
+{
+  "version":1,
+  "stateDirectory":"$scratch/state",
+  "listener":{"host":"127.0.0.1","port":$port,"adminKeyFile":"$scratch/admin"},
+  "upstreams":[{
+    "id":"B0218F90-B818-424D-835B-65FF62C70E1A","kind":"openAI",
+    "models":["fixture-model"],"apiKeyFile":"$scratch/api"
+  }],
+  "clients":[{
+    "id":"$client","label":"Container fixture","providerID":"B0218F90-B818-424D-835B-65FF62C70E1A",
+    "models":["fixture-model"],"keyFile":"$scratch/client"
+  }]
+}
+JSON
+
+switchboard-gateway check --config "$scratch/config.json" > "$scratch/check"
+test ! -d "$scratch/state"
+
+send() {
+    local method="$1" path="$2" key="${3:-}" body="${4:-}"
+    local -a headers=("Host: 127.0.0.1" "Connection: close")
+    if [[ -n "$key" ]]; then headers+=("Authorization: Bearer $key"); fi
+    if [[ -n "$body" ]]; then headers+=("Content-Type: application/json" "Content-Length: ${#body}"); fi
+    exec 3<>"/dev/tcp/127.0.0.1/$port"
+    printf "%s %s HTTP/1.1\r\n" "$method" "$path" >&3
+    printf '%s\r\n' "${headers[@]}" >&3
+    printf '\r\n%s' "$body" >&3
+    cat <&3
+    exec 3>&-
+}
+
+start() {
+    switchboard-gateway serve --config "$scratch/config.json" > "$scratch/out" 2> "$scratch/error" &
+    child=$!
+    for _ in {1..50}; do
+        if status="$(send GET /health/live 2>/dev/null)" && [[ "$status" == "HTTP/1.1 200 "* ]]; then return; fi
+        if ! kill -0 "$child" 2>/dev/null; then cat "$scratch/error" >&2; return 1; fi
+        sleep 0.1
+    done
+    cat "$scratch/error" >&2
+    return 1
+}
+
+stop() {
+    kill -TERM "$child"
+    wait "$child"
+    child=""
+}
+child=""
+trap 'if [[ -n "$child" ]]; then kill -TERM "$child" 2>/dev/null || true; wait "$child" || true; fi' EXIT
+
+start
+[[ "$(send GET /health/ready)" == "HTTP/1.1 200 "* ]]
+[[ "$(send GET /v1/models "$inference")" == "HTTP/1.1 200 "* ]]
+[[ "$(send GET /management/v1/clients "$inference")" == "HTTP/1.1 401 "* ]]
+[[ "$(send GET /v1/models "$admin")" == "HTTP/1.1 401 "* ]]
+path="/management/v1/clients/$client"
+[[ "$(send DELETE "$path" "$admin")" == "HTTP/1.1 200 "* ]]
+[[ "$(send GET /v1/models "$inference")" == "HTTP/1.1 403 "* ]]
+answer="$(send POST "$path/rotate" "$admin" "{\"key\":\"$replacement\"}")"
+[[ "$answer" == "HTTP/1.1 200 "* && "$answer" != *"$replacement"* ]]
+stop
+
+start
+[[ "$(send GET /v1/models "$inference")" == "HTTP/1.1 401 "* ]]
+[[ "$(send GET /v1/models "$replacement")" == "HTTP/1.1 200 "* ]]
+stop
+
+switchboard-gateway changes --config "$scratch/config.json" > "$scratch/changes"
+grep -q '"operation":"rotated"' "$scratch/changes"
+if grep -Fq "$replacement" "$scratch/state/state.json"; then exit 1; fi
+printf '%s\n' "Docker smoke passed: loopback, readiness, isolated management, revocation, key rotation and persistence"
+SH

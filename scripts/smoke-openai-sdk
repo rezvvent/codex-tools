@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Check an installed OpenAI SDK against Switchboard and a local HTTPS fixture."""
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import openai
+
+try:
+    import httpx2 as http_transport
+except ImportError:
+    import httpx as http_transport
+
+API_KEY = "fixture-secret-sdk-upstream-key"
+INFERENCE_KEY = "fixture-secret-sdk-inference-key"
+CLIENT = "1623B9C1-F85D-4C6C-B2C4-6C43468FAE48"
+UPSTREAM = "B0218F90-B818-424D-835B-65FF62C70E1A"
+
+
+class Fixture(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, _format, *_args):
+        return
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert self.path == "/v1/responses"
+        assert self.headers["Authorization"] == "Bearer " + API_KEY
+        assert body["model"] == "sdk-model"
+        response = {
+            "id": "resp_sdk_fixture", "object": "response", "model": "sdk-model",
+            "created_at": int(time.time()), "status": "completed",
+            "output": [{"type": "message", "id": "msg_fixture", "role": "assistant", "status": "completed",
+                        "content": [{"type": "output_text", "text": "SDK fixture response", "annotations": []}]}],
+            "usage": {"input_tokens": 2, "output_tokens": 3, "total_tokens": 5},
+        }
+        if body.get("stream"):
+            delta = {"type": "response.output_text.delta", "delta": "SDK fixture response", "item_id": "msg_fixture",
+                     "output_index": 0, "content_index": 0, "sequence_number": 1}
+            end = {"type": "response.completed", "response": response, "sequence_number": 2}
+            data = "".join("data: " + json.dumps(item) + "\n\n" for item in [delta, end]).encode()
+            media = "text/event-stream"
+        else:
+            data = json.dumps(response).encode()
+            media = "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", media)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def make_configuration(workspace, port, upstream_port, cert):
+    def secret(name, value):
+        file = workspace / name
+        file.touch(mode=0o600)
+        file.write_text(value + "\n")
+        return str(file)
+
+    config = {
+        "version": 1,
+        "listener": {"host": "127.0.0.1", "port": port, "caFile": str(cert)},
+        "stateDirectory": str(workspace / "state"),
+        "upstreams": [{"id": UPSTREAM, "kind": "organization", "endpoint": f"https://127.0.0.1:{upstream_port}/v1",
+                       "models": ["sdk-model"], "aliases": {"quick": "sdk-model"}, "apiKeyFile": secret("api", API_KEY)}],
+        "clients": [{"id": CLIENT, "label": "SDK fixture", "providerID": UPSTREAM, "models": ["sdk-model"],
+                     "keyFile": secret("local", INFERENCE_KEY)}],
+    }
+    file = workspace / "config.json"
+    file.write_text(json.dumps(config))
+    return file
+
+
+def wait_ready(port, process):
+    for _ in range(80):
+        if process.poll() is not None:
+            raise RuntimeError(process.stderr.read().decode())
+        status = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+        try:
+            status.request("GET", "/health/ready")
+            if status.getresponse().status == 200:
+                return
+        except ConnectionError:
+            pass
+        finally:
+            status.close()
+        time.sleep(0.06)
+    raise RuntimeError("The gateway did not become ready")
+
+
+def verify(binary, workspace):
+    key, cert = workspace / "tls-key.pem", workspace / "tls-cert.pem"
+    settings = workspace / "openssl.conf"
+    settings.write_text("[req]\nprompt=no\ndistinguished_name=subject\nx509_extensions=ext\n"
+                        "[subject]\nCN=localhost\n[ext]\nsubjectAltName=IP:127.0.0.1\n")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-config", settings, "-keyout", key, "-out", cert],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as upstream:
+        upstream.socket = context.wrap_socket(upstream.socket, server_side=True)
+        worker = threading.Thread(target=upstream.serve_forever, daemon=True)
+        worker.start()
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            port = reservation.getsockname()[1]
+        configuration = make_configuration(workspace, port, upstream.server_port, cert)
+        process = subprocess.Popen([binary, "serve", "--config", configuration], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            wait_ready(port, process)
+            with openai.OpenAI(api_key=INFERENCE_KEY, base_url=f"http://127.0.0.1:{port}/v1", max_retries=0,
+                               http_client=http_transport.Client(trust_env=False, timeout=8)) as client:
+                assert {"sdk-model", "quick"} == {item.id for item in client.models.list()}
+                response = client.responses.create(model="quick", input="Fixture request")
+                assert response.id == "resp_sdk_fixture"
+                assert response.output_text == "SDK fixture response"
+                resumed = client.responses.create(model="quick", input="Fixture continuation", previous_response_id=response.id)
+                assert resumed.status == "completed"
+                with client.responses.create(model="quick", input="Fixture stream", stream=True) as events:
+                    assert [item.type for item in events] == ["response.output_text.delta", "response.completed"]
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.communicate(timeout=10)
+            upstream.shutdown()
+            worker.join(timeout=3)
+    print(f"OpenAI SDK {openai.__version__}: model catalogue, Responses, scoped continuation, SSE and verified HTTPS upstream")
+
+
+if __name__ == "__main__":
+    executable = str(Path(sys.argv[1] if len(sys.argv) > 1 else "dist/switchboard-gateway").resolve())
+    with tempfile.TemporaryDirectory(prefix="switchboard-sdk-") as directory:
+        verify(executable, Path(directory))

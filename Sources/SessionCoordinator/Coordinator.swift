@@ -1,0 +1,538 @@
+import CodexRuntime
+import Domain
+import Foundation
+import ProfileService
+import Storage
+
+package struct ChatSummary: Codable, Identifiable, Sendable {
+    package let id: String
+    package let title: String
+    package let updatedAt: Date?
+}
+
+package struct Approval: Codable, Identifiable, Sendable {
+    package let id: UUID
+    package let jobID: UUID
+    package let kind: String
+    package let detail: String
+}
+
+package struct ChatState: Codable, Sendable {
+    package var job: Job
+    package var text: String
+    package var cwd: String
+    package var approvalPolicy: String?
+    package var sandbox: String?
+    package var approvals: [Approval]
+}
+
+package struct LaunchSpec: Codable, Sendable {
+    package let runtime: RuntimeSpec
+    package let profile: Profile
+    package let project: Project?
+}
+
+package actor Coordinator {
+    private struct Live {
+        var job: Job
+        let server: AppServer
+        let activity: FileLease
+        let directory: FileLease
+        let cwd: String
+        var policy: String?
+        var sandbox: String?
+        var output = ""
+    }
+
+    private struct PendingApproval {
+        let display: Approval
+        let wireID: JSON
+        let server: AppServer
+        let method: String
+    }
+
+    private let store: Store
+    private let paths: WorkspacePaths
+    private let profiles: Profiles
+    private let runtimes: RuntimePool
+    private var running: [UUID: Live] = [:]
+    private var output: [UUID: ChatState] = [:]
+    private var approvals: [UUID: PendingApproval] = [:]
+    private var manualGeneration: [String: Int] = [:]
+    private var manualPending: Set<String> = []
+    private var stopping = false
+    private var changed: (@Sendable (Profile) async -> Void)?
+    private var quotaNeeded: (@Sendable (UUID) async -> Void)?
+
+    package init(store: Store, paths: WorkspacePaths, profiles: Profiles, runtimes: RuntimePool) {
+        self.store = store
+        self.paths = paths
+        self.profiles = profiles
+        self.runtimes = runtimes
+    }
+
+    package func connect(changed: @escaping @Sendable (Profile) async -> Void,
+                         quotaNeeded: @escaping @Sendable (UUID) async -> Void) {
+        self.changed = changed
+        self.quotaNeeded = quotaNeeded
+    }
+
+    package func activeIDs() -> Set<UUID> { Set(running.values.map { $0.job.profileID }) }
+
+    private func selectionKey(_ target: Target, project: UUID? = nil) -> String {
+        target.rawValue + ":" + (project?.uuidString ?? "")
+    }
+
+    package func choose(_ id: UUID, target: Target, projectID: UUID? = nil) async throws -> Selection {
+        guard !stopping, [.embedded, .cli, .api].contains(target) else { throw Failure.unsupported }
+        let key = selectionKey(target, project: projectID)
+        let token = (manualGeneration[key] ?? 0) + 1
+        manualGeneration[key] = token
+        manualPending.insert(key)
+        defer { if manualGeneration[key] == token { manualPending.remove(key) } }
+        let before = try store.selection(target, projectID: projectID)
+        let lease = try FileLease(paths.activityLock(id), shared: true)
+        defer { withExtendedLifetime(lease) {} }
+        let profile: Profile
+        if target == .api {
+            profile = try store.profile(id)
+            guard profile.kind != .chatGPT && profile.eligibleForWork && profile.api != nil else { throw Failure.authentication }
+            _ = try await profiles.apiKey(id)
+        } else {
+            (profile, _) = try await profiles.ready(id)
+            if target == .cli, profile.multiWorkspaceHome == true { throw Failure.unsupported }
+        }
+        guard !stopping, manualGeneration[key] == token, profile.eligibleForWork else { throw Failure.conflict }
+        if let projectID, let project = try store.projects().first(where: { $0.id == projectID }),
+           let binding = project.profileID, binding != id { throw Failure.forbidden }
+        return try store.switchSelection(target, projectID: projectID, to: id, expected: before.generation)
+    }
+
+    package func previous(target: Target, project: UUID?) async throws -> Selection {
+        guard let id = try store.selection(target, projectID: project).previousID else { throw Failure.notFound }
+        return try await choose(id, target: target, projectID: project)
+    }
+
+    package func project(_ id: UUID) throws -> Project {
+        guard let project = try store.projects().first(where: { $0.id == id }) else { throw Failure.notFound }
+        return project
+    }
+
+    package func putProject(_ value: Project) throws -> Project {
+        var isDirectory = ObjCBool(false)
+        guard FileManager.default.fileExists(atPath: value.path, isDirectory: &isDirectory),
+              isDirectory.boolValue, value.path.hasPrefix("/") else { throw Failure.notFound }
+        if let id = value.profileID {
+            let profile = try store.profile(id)
+            guard !profile.archived, profile.kind != .organization else { throw Failure.unsupported }
+        }
+        try store.save(value)
+        return value
+    }
+
+    package func worktree(_ id: UUID, destination: String) async throws -> Project {
+        let original = try project(id)
+        guard let canonical = SecureFiles.canonicalPath(destination, allowMissingLeaf: true),
+              !FileManager.default.fileExists(atPath: canonical) else { throw Failure.conflict }
+        let target = URL(fileURLWithPath: canonical, isDirectory: true)
+        let lock = try FileLease(paths.projectLock(original.path))
+        defer { withExtendedLifetime(lock) {} }
+        let cwd = URL(fileURLWithPath: original.path)
+        _ = try await Command.capture("/usr/bin/git", ["rev-parse", "--show-toplevel"], cwd: cwd)
+        _ = try await Command.capture("/usr/bin/git", ["worktree", "add", "--detach", "--", target.path, "HEAD"], cwd: cwd, timeout: 60)
+        return try putProject(Project(name: target.lastPathComponent, path: target.path, profileID: original.profileID))
+    }
+
+    private func resolve(target: Target, override: UUID?, in project: Project?) throws -> UUID {
+        if let binding = project?.profileID {
+            guard override == nil || override == binding else { throw Failure.forbidden }
+            return binding
+        }
+        if let override { return override }
+        let global = try store.selection(target)
+        if let project {
+            let selection = try store.selection(target, projectID: project.id)
+            if let id = selection.profileID {
+                if selection.automated,
+                   let globalDate = global.changedAt, globalDate > (selection.changedAt ?? .distantPast) {
+                    if let defaultID = global.profileID { return defaultID }
+                }
+                return id
+            }
+        }
+        guard let id = global.profileID else { throw Failure.authentication }
+        return id
+    }
+
+    package func prepareCLI(profile: UUID?, project: UUID?, cwd: String) async throws -> LaunchSpec {
+        guard !stopping else { throw Failure.cancelled }
+        guard let canonical = SecureFiles.canonicalPath(cwd) else { throw Failure.notFound }
+        let binding = if let project { try self.project(project) }
+        else { try store.projects().filter { canonical == $0.path || canonical.hasPrefix($0.path + "/") }
+            .max { $0.path.count < $1.path.count } }
+        let id = try resolve(target: .cli, override: profile, in: binding)
+        let lease = try FileLease(paths.activityLock(id), shared: true)
+        defer { withExtendedLifetime(lease) {} }
+        let (ready, server) = try await profiles.ready(id, fresh: true)
+        guard ready.multiWorkspaceHome != true else { throw Failure.unsupported }
+        let cwdPath = project == nil ? canonical : binding?.path ?? canonical
+        try await server.checkConfiguration(cwd: cwdPath)
+        let spec = try await runtimes.spec(for: id, settings: store.settings())
+        if var binding { binding.lastOpened = .now; try store.save(binding) }
+        return LaunchSpec(runtime: spec, profile: ready, project: binding)
+    }
+
+    package func threads(project id: UUID, profile override: UUID? = nil) async throws -> [ChatSummary] {
+        let project = try project(id)
+        let profileID = try resolve(target: .embedded, override: override, in: project)
+        let lease = try FileLease(paths.activityLock(profileID), shared: true)
+        defer { withExtendedLifetime(lease) {} }
+        let (profile, server) = try await profiles.ready(profileID)
+        let ids = Set(try store.jobs(profileID: profileID).filter {
+            $0.projectID == project.id && $0.workspace == profile.scope
+        }.compactMap(\.threadID))
+        guard !ids.isEmpty else { return [] }
+        let response = try await server.request("thread/list", [
+            "cwd": .string(project.path), "limit": .integer(100), "sourceKinds": .array([.string("appServer")])
+        ])
+        return (response["data"].array ?? []).compactMap { thread in
+            guard let id = thread["id"].string, ids.contains(id) else { return nil }
+            let title = thread["name"].string ?? thread["preview"].string ?? id
+            return ChatSummary(id: id, title: String(title.prefix(150)),
+                               updatedAt: thread["updatedAt"].double.map(Date.init(timeIntervalSince1970:)))
+        }
+    }
+
+    package func models(_ id: UUID) async throws -> [String] {
+        let lease = try FileLease(paths.activityLock(id), shared: true)
+        defer { withExtendedLifetime(lease) {} }
+        let (_, server) = try await profiles.ready(id)
+        let result = try await server.request("model/list", ["limit": .integer(100)])
+        return (result["data"].array ?? []).compactMap { $0["model"].string ?? $0["id"].string }
+    }
+
+    package func start(project projectID: UUID, profile override: UUID?, resume previous: UUID?, text: String,
+                       model wanted: String? = nil) async throws -> ChatState {
+        guard !stopping, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf8.count < 250_000 else { throw Failure.invalidInput }
+        let project = try project(projectID)
+        let prior = try previous.map(store.job)
+        if let prior {
+            guard prior.projectID == project.id, override == nil || override == prior.profileID,
+                  [.completed, .interrupted, .failed, .cancelled].contains(prior.phase), prior.threadID != nil else {
+                throw prior.phase == .blockedByQuota ? Failure.quotaBlocked : Failure.unsafeResume
+            }
+        }
+        let profileID = if let prior { prior.profileID } else { try resolve(target: .embedded, override: override, in: project) }
+        let activity = try FileLease(paths.activityLock(profileID), shared: true)
+        let directory = try FileLease(paths.projectLock(project.path), shared: project.sharedAccess)
+        let (profile, server) = try await profiles.ready(profileID)
+        guard !stopping, let scope = profile.scope, prior == nil || prior?.workspace == scope,
+              try self.project(projectID).profileID == project.profileID else { throw Failure.conflict }
+        if prior == nil {
+            guard try resolve(target: .embedded, override: override, in: project) == profileID else { throw Failure.conflict }
+        }
+        var job = Job(profileID: profileID, workspace: scope, projectID: projectID)
+        job.threadID = prior?.threadID
+        job.model = wanted ?? prior?.model
+        try store.admit(job, shared: project.sharedAccess)
+        do {
+            if let snapshot = try store.confirmedSnapshot(for: profile),
+               let pool = blockingPool(for: job, snapshot: snapshot) {
+                job = try job.transitioning(to: .blockedByQuota)
+                job.blockedPool = pool
+                try store.save(job)
+                throw Failure.quotaBlocked
+            }
+            try await server.checkConfiguration(cwd: project.path)
+            var params: [String: JSON] = ["cwd": .string(project.path)]
+            if let model = job.model, !model.isEmpty { params["model"] = .string(model) }
+            if let id = prior?.threadID { params["threadId"] = .string(id) }
+            let thread = try await server.request(prior == nil ? "thread/start" : "thread/resume", params, timeout: .seconds(45))
+            guard !stopping, let id = thread["thread"]["id"].string, !id.isEmpty,
+                  job.threadID == nil || job.threadID == id,
+                  thread["cwd"].string == project.path else { throw Failure.integrity }
+            job.threadID = id
+            job.model = thread["model"].string ?? job.model
+            job = try job.transitioning(to: .starting)
+            try store.save(job)
+            var updated = project
+            updated.lastOpened = .now
+            try store.save(updated)
+            let policy = thread["approvalPolicy"].string ?? thread["approvalPolicy"].object?.keys.sorted().first
+            let sandbox = thread["sandbox"]["type"].string
+            running[job.id] = Live(job: job, server: server, activity: activity, directory: directory,
+                                   cwd: project.path, policy: policy, sandbox: sandbox)
+            let result = try await server.request("turn/start", [
+                "threadId": .string(id),
+                "input": .array([.object(["type": .string("text"), "text": .string(text), "text_elements": .array([])])])
+            ], timeout: .seconds(45))
+            if var current = running[job.id] {
+                guard let turnID = result["turn"]["id"].string,
+                      current.job.turnID == nil || current.job.turnID == turnID else { throw Failure.integrity }
+                current.job.turnID = turnID
+                current.job = try current.job.transitioning(to: .running)
+                try store.save(current.job)
+                running[job.id] = current
+            }
+            return try chat(job.id)
+        } catch {
+            if let active = running.removeValue(forKey: job.id) {
+                if let review = try? active.job.transitioning(to: .needsReview) {
+                    try? store.save(review)
+                    output[job.id] = state(active, job: review)
+                }
+                await runtimes.discard(profileID)
+            } else if let current = try? store.job(job.id), current.phase == .queued {
+                try? store.save(current.transitioning(to: stopping ? .interrupted : .cancelled))
+            }
+            throw error
+        }
+    }
+
+    private func state(_ live: Live, job: Job? = nil) -> ChatState {
+        ChatState(job: job ?? live.job, text: live.output, cwd: live.cwd, approvalPolicy: live.policy,
+                  sandbox: live.sandbox, approvals: approvals.values.map(\.display).filter { $0.jobID == live.job.id })
+    }
+
+    package func chat(_ id: UUID) throws -> ChatState {
+        if let live = running[id] { return state(live) }
+        let job = try store.job(id)
+        if var cached = output[id] { cached.job = job; return cached }
+        return ChatState(job: job, text: "", cwd: try project(job.projectID).path, approvals: [])
+    }
+
+    package func inspect(_ id: UUID) async throws -> ChatState {
+        var job = try store.job(id)
+        guard let thread = job.threadID else { throw Failure.notFound }
+        let lease = try FileLease(paths.activityLock(job.profileID), shared: true)
+        defer { withExtendedLifetime(lease) {} }
+        let (profile, server) = try await profiles.ready(job.profileID, fresh: true)
+        guard profile.scope == job.workspace else { throw Failure.forbidden }
+        let response = try await server.request("thread/read", ["threadId": .string(thread), "includeTurns": .bool(true)])
+        let turns = response["thread"]["turns"].array ?? []
+        guard response["thread"]["id"].string == thread,
+              response["thread"]["cwd"].string == (try project(job.projectID)).path else { throw Failure.integrity }
+        var view = try chat(id)
+        let lines = turns.suffix(20).flatMap { turn in
+            (turn["items"].array ?? []).compactMap { item -> String? in
+                if item["type"].string == "agentMessage", let text = item["text"].string { return text }
+                if item["type"].string == "userMessage" {
+                    return item["content"].array?.compactMap { $0["text"].string }.joined(separator: "\n")
+                }
+                return nil
+            }
+        }
+        view.text = String(lines.joined(separator: "\n\n").suffix(160_000))
+        if job.phase == .needsReview, !turns.contains(where: { $0["status"].string == "inProgress" }) {
+            job.reconciledAt = .now
+            try store.save(job)
+            view.job = job
+        }
+        output[id] = view
+        trimOutput()
+        return view
+    }
+
+    package func acknowledge(_ id: UUID) throws -> Job {
+        var job = try store.job(id)
+        guard job.phase == .needsReview, let checked = job.reconciledAt, Date.now.timeIntervalSince(checked) < 900 else {
+            throw Failure.unsafeResume
+        }
+        job = try job.transitioning(to: .interrupted)
+        try store.save(job)
+        return job
+    }
+
+    package func interrupt(_ id: UUID) async throws {
+        guard let active = running[id], let threadID = active.job.threadID, let turnID = active.job.turnID else {
+            throw Failure.notFound
+        }
+        _ = try await active.server.request("turn/interrupt", ["threadId": .string(threadID), "turnId": .string(turnID)], timeout: .seconds(5))
+    }
+
+    package func answer(_ id: UUID, accept: Bool) async throws {
+        guard let pending = approvals.removeValue(forKey: id), running[pending.display.jobID] != nil else { throw Failure.notFound }
+        if pending.method == "item/permissions/requestApproval" {
+            guard !accept else { approvals[id] = pending; throw Failure.unsupported }
+            try await pending.server.reply(to: pending.wireID, result: .object(["permissions": .object([:]), "scope": .string("turn")]))
+        } else {
+            try await pending.server.reply(to: pending.wireID, result: .object(["decision": .string(accept ? "accept" : "decline")]))
+        }
+    }
+
+    package func handle(_ profile: UUID, _ event: RuntimeEvent) async {
+        let threadID = event.params["threadId"].string
+        let active = running.first { _, value in
+            value.job.profileID == profile && value.job.threadID == threadID && value.server.generation == event.generation
+        }
+        if let requestID = event.requestID {
+            if let (id, live) = active,
+               ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval"].contains(event.method) {
+                let detail = event.params["command"].string ?? event.params["reason"].string ??
+                    event.params["grantRoot"].string ?? live.cwd
+                let display = Approval(id: UUID(), jobID: id, kind: event.method, detail: String(detail.prefix(4000)))
+                approvals[display.id] = PendingApproval(display: display, wireID: requestID, server: live.server, method: event.method)
+            } else if let server = await runtimes.current(profile, generation: event.generation) {
+                try? await server.reply(to: requestID, result: nil)
+            }
+            return
+        }
+        if event.method == "thread/tokenUsage/updated", let threadID,
+           let profile = try? store.profile(profile), let scope = profile.scope,
+           let threadJob = try? store.jobs(profileID: profile.id).first(where: { $0.threadID == threadID && $0.workspace == scope }) {
+            let total = event.params["tokenUsage"]["total"]
+            if let input = total["inputTokens"].int, let output = total["outputTokens"].int {
+                try? store.record(UsageSample(source: .appServer, profileID: profile.id, model: threadJob.model, input: input, output: output),
+                                  counter: [profile.id.uuidString, scope, threadID].joined(separator: "|"))
+            }
+        }
+        guard let (id, current) = active else { return }
+        var live = current
+        let turn = event.params["turn"]
+        let eventTurn = event.params["turnId"].string ?? turn["id"].string
+        if let eventTurn, let actual = live.job.turnID, actual != eventTurn { return }
+        switch event.method {
+        case "turn/started":
+            guard let eventTurn else { return }
+            live.job.turnID = eventTurn
+            if let changed = try? live.job.transitioning(to: .running) { live.job = changed }
+            try? store.save(live.job)
+            running[id] = live
+        case "item/agentMessage/delta":
+            live.output = String((live.output + (event.params["delta"].string ?? "")).suffix(160_000))
+            running[id] = live
+        case "turn/completed":
+            let error = turn["error"]["codexErrorInfo"]
+            let quota = error.string == "usageLimitExceeded" || error["usageLimitExceeded"] != .null
+            let phase: JobPhase = switch turn["status"].string {
+            case "completed": .completed
+            case "interrupted": .interrupted
+            case "failed" where quota: .needsReview
+            case "failed": .failed
+            default: .needsReview
+            }
+            live.job.turnID = live.job.turnID ?? eventTurn
+            live.job.quotaSignal = quota ? true : nil
+            guard let terminal = try? live.job.transitioning(to: phase) else { return }
+            try? store.save(terminal)
+            running[id] = nil
+            approvals = approvals.filter { $0.value.display.jobID != id }
+            output[id] = state(live, job: terminal)
+            trimOutput()
+            if quota, let refresh = quotaNeeded {
+                // App Server events are consumed in order. A refresh does not block the reader.
+                Task { await refresh(profile) }
+            }
+        default: break
+        }
+    }
+
+    private func trimOutput() {
+        if output.count > 30 {
+            for id in output.values.sorted(by: { $0.job.updatedAt < $1.job.updatedAt }).prefix(output.count - 30).map(\.job.id) {
+                output[id] = nil
+            }
+        }
+    }
+
+    package func disconnected(_ profile: UUID, generation: UUID) {
+        for (id, live) in running where live.job.profileID == profile && live.server.generation == generation {
+            if let review = try? live.job.transitioning(to: .needsReview) {
+                try? store.save(review)
+                output[id] = state(live, job: review)
+            }
+            running[id] = nil
+            approvals = approvals.filter { $0.value.display.jobID != id }
+        }
+        trimOutput()
+    }
+
+    private func blockingPool(for job: Job, snapshot: QuotaSnapshot) -> String? {
+        snapshot.pools.first { pool in
+            snapshot.verifiedBlock(in: pool, at: .now) &&
+                (pool.id == "codex" || (job.model != nil && (pool.modelSlug == job.model || pool.id == job.model)))
+        }?.id
+    }
+
+    package func quota(_ snapshot: QuotaSnapshot) async {
+        guard !stopping, snapshot.confirmed, let origin = try? store.profile(snapshot.profileID),
+              origin.scope == snapshot.scope, let jobs = try? store.jobs(profileID: origin.id) else { return }
+        for var job in jobs where job.workspace == snapshot.scope {
+            if job.phase == .blockedByQuota, snapshot.recovered(at: .now) {
+                if let refreshed = try? job.transitioning(to: job.turnID == nil ? .interrupted : .needsReview) {
+                    try? store.save(refreshed)
+                }
+            } else if job.phase == .needsReview, job.quotaSignal == true, let pool = blockingPool(for: job, snapshot: snapshot),
+                      let blocked = try? job.transitioning(to: .blockedByQuota) {
+                job = blocked
+                job.blockedPool = pool
+                try? store.save(job)
+            }
+        }
+        guard let pool = snapshot.pools.first(where: { $0.id == "codex" && snapshot.verifiedBlock(in: $0, at: .now) }),
+              let view = try? store.view() else { return }
+        let associated = Set(jobs.filter { $0.workspace == snapshot.scope }.map(\.projectID))
+        for rule in view.settings.rules where rule.mode != .off && !associated.contains(rule.projectID) {
+            guard let project = view.projects.first(where: { $0.id == rule.projectID }), project.profileID == nil,
+                  let previous = try? store.selection(rule.target, projectID: project.id),
+                  let global = try? store.selection(rule.target),
+                  (previous.profileID ?? global.profileID) == origin.id else { continue }
+            let key = selectionKey(rule.target, project: project.id)
+            let globalKey = selectionKey(rule.target)
+            guard !manualPending.contains(key), !manualPending.contains(globalKey) else { continue }
+            let token = manualGeneration[key] ?? 0
+            let globalToken = manualGeneration[globalKey] ?? 0
+            let window = pool.windows.compactMap(\.resetsAt).max().map { String(Int($0.timeIntervalSince1970)) } ?? "undated"
+            let dedupe = [rule.target.rawValue, project.id.uuidString, origin.id.uuidString, snapshot.scope, pool.id, window].joined(separator: "|")
+            let decision = try? ruleDecision(rule, origin: origin, project: project, profiles: view.profiles)
+            guard let candidate = decision?.chosen else {
+                _ = try? store.event(SwitchEvent(target: rule.target, projectID: project.id, previousID: origin.id,
+                                                  profileID: nil, reason: .noCandidate), dedupe: dedupe + "|noCandidate")
+                continue
+            }
+            if rule.mode == .suggest {
+                _ = try? store.event(SwitchEvent(target: rule.target, projectID: project.id, previousID: origin.id,
+                                                  profileID: candidate, reason: .suggested), dedupe: dedupe)
+                continue
+            }
+            do {
+                let lease = try FileLease(paths.activityLock(candidate), shared: true)
+                defer { withExtendedLifetime(lease) {} }
+                let (prepared, _) = try await profiles.ready(candidate)
+                guard !stopping, manualGeneration[key] ?? 0 == token, manualGeneration[globalKey] ?? 0 == globalToken,
+                      !manualPending.contains(key), !manualPending.contains(globalKey),
+                      try self.project(project.id).profileID == nil,
+                      rule.target != .cli || prepared.multiWorkspaceHome != true,
+                      try store.settings().rules.contains(rule) else { continue }
+                let next = try store.switchSelection(rule.target, projectID: project.id, to: prepared.id, expected: previous.generation,
+                                                     globalGeneration: global.generation, dedupe: dedupe)
+                if next.generation > previous.generation { await changed?(prepared) }
+            } catch {
+                _ = try? store.event(SwitchEvent(target: rule.target, projectID: project.id, previousID: origin.id,
+                                                 profileID: candidate, reason: .failed), dedupe: dedupe + "|failed")
+            }
+        }
+    }
+
+    package func ruleDecision(_ rule: Rule, origin: Profile, project: Project, profiles: [Profile]) throws -> RuleDecision {
+        let snapshots = try profiles.compactMap { profile in
+            try store.confirmedSnapshot(for: profile).map { (profile.id, $0) }
+        }
+        return RuleDecision.evaluate(rule, origin: origin, project: project, profiles: profiles,
+                                     snapshots: Dictionary(uniqueKeysWithValues: snapshots))
+    }
+
+    package func stop() async {
+        stopping = true
+        let active = Array(running.keys)
+        await withTaskGroup(of: Void.self) { group in
+            for id in active { group.addTask { try? await self.interrupt(id) } }
+        }
+        for (id, live) in running {
+            if let closing = try? live.job.transitioning(to: .needsReview) { try? store.save(closing) }
+            running[id] = nil
+        }
+        approvals.removeAll()
+    }
+}

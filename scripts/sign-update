@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+
+project="$(cd "$(dirname "$0")/.." && pwd)"
+workspace="$(mktemp -d)"
+trap 'rm -rf "$workspace"' EXIT
+
+sdk="${SDKROOT:-$(xcrun --show-sdk-path)}"
+if [[ "$sdk" == */CommandLineTools/SDKs/MacOSX27.0.sdk && -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
+    sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+fi
+xcrun swiftc -sdk "$sdk" "$project/scripts/sign-update.swift" -o "$workspace/sign-update"
+"$workspace/sign-update" "$@"

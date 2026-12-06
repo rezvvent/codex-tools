@@ -1,0 +1,544 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2A57EB5A8A9B1B1A2D0DE559 /* app.codexswitchboard.owner.plist in Embed launch agent */ = {isa = PBXBuildFile; fileRef = E1E82F1BDE47048E4699FE0D /* app.codexswitchboard.owner.plist */; };
+		34C7238F0027E67A362C0D6A /* AppMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA5801E9DA9DF485AFE236F /* AppMain.swift */; };
+		3A7B08706E587E3124ADF2BC /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3A1FED8553551B30587C8B04 /* Cocoa.framework */; };
+		414983EB587399B701D822CE /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3A1FED8553551B30587C8B04 /* Cocoa.framework */; };
+		69E00BBB462963FF6E3DD381 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 092682881319A29B71710E52 /* AppIcon.icns */; };
+		E02D665879C8249BDA1E6FF0 /* SwitchboardUI in Frameworks */ = {isa = PBXBuildFile; productRef = 09DD78ECD6E37F068350C31C /* SwitchboardUI */; };
+		E55CB93B82E924047446F8D7 /* OfflineWorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC1BEB29819BEF440341B90 /* OfflineWorkspaceTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		CB792798F90978E2471C3FDC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DD20D0A1E97387578B8D1FE6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6C991A7ED84DC0AF95F9C628;
+			remoteInfo = SwitchboardApp;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		4543329BA7292F9CB9BE2089 /* Embed launch agent */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchAgents;
+			dstSubfolderSpec = 1;
+			files = (
+				2A57EB5A8A9B1B1A2D0DE559 /* app.codexswitchboard.owner.plist in Embed launch agent */,
+			);
+			name = "Embed launch agent";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		092682881319A29B71710E52 /* AppIcon.icns */ = {isa = PBXFileReference; includeInIndex = 1; path = AppIcon.icns; sourceTree = "<group>"; };
+		3A1FED8553551B30587C8B04 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX10.15.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		5EA5801E9DA9DF485AFE236F /* AppMain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppMain.swift; path = Sources/SwitchboardApp/AppMain.swift; sourceTree = "<group>"; };
+		5F6D431D8624BA8A3B8CAE9F /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		DCC3BEF34CD139FF54E8CED0 /* Codex Switchboard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Codex Switchboard.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		DEC1BEB29819BEF440341B90 /* OfflineWorkspaceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = OfflineWorkspaceTests.swift; path = Tests/SwitchboardUITests/OfflineWorkspaceTests.swift; sourceTree = "<group>"; };
+		E1E82F1BDE47048E4699FE0D /* app.codexswitchboard.owner.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = app.codexswitchboard.owner.plist; sourceTree = "<group>"; };
+		F7793572D6B2BE3E25CE17B1 /* SwitchboardUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SwitchboardUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		2E75E6A05C0734B93F21C986 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3A7B08706E587E3124ADF2BC /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		396806C9AD98CD7835CF8117 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				414983EB587399B701D822CE /* Cocoa.framework in Frameworks */,
+				E02D665879C8249BDA1E6FF0 /* SwitchboardUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2D0BE375FB1B55894BA5AC05 /* OS X */ = {
+			isa = PBXGroup;
+			children = (
+				3A1FED8553551B30587C8B04 /* Cocoa.framework */,
+			);
+			name = "OS X";
+			sourceTree = "<group>";
+		};
+		6A0CD3F0674FA79FA5C5FCBC /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				DEC1BEB29819BEF440341B90 /* OfflineWorkspaceTests.swift */,
+			);
+			name = Tests;
+			sourceTree = "<group>";
+		};
+		A2598B39C91AE048A8A9135B /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2D0BE375FB1B55894BA5AC05 /* OS X */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A78ADBA5CBE068E713D5878F /* Packaging */ = {
+			isa = PBXGroup;
+			children = (
+				5F6D431D8624BA8A3B8CAE9F /* Info.plist */,
+				092682881319A29B71710E52 /* AppIcon.icns */,
+				E1E82F1BDE47048E4699FE0D /* app.codexswitchboard.owner.plist */,
+			);
+			name = Packaging;
+			path = Packaging;
+			sourceTree = "<group>";
+		};
+		BFE7F5CAB8942335B6CDECD3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DCC3BEF34CD139FF54E8CED0 /* Codex Switchboard.app */,
+				F7793572D6B2BE3E25CE17B1 /* SwitchboardUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E74814F9551FF9825B9F6EAB = {
+			isa = PBXGroup;
+			children = (
+				BFE7F5CAB8942335B6CDECD3 /* Products */,
+				A2598B39C91AE048A8A9135B /* Frameworks */,
+				F0598DB45ECD39BA23268C6A /* Sources */,
+				6A0CD3F0674FA79FA5C5FCBC /* Tests */,
+				A78ADBA5CBE068E713D5878F /* Packaging */,
+			);
+			sourceTree = "<group>";
+		};
+		F0598DB45ECD39BA23268C6A /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				5EA5801E9DA9DF485AFE236F /* AppMain.swift */,
+			);
+			name = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6C991A7ED84DC0AF95F9C628 /* SwitchboardApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F9D6C8C9E29292EC7CC625EA /* Build configuration list for PBXNativeTarget "SwitchboardApp" */;
+			buildPhases = (
+				6E76EC90BA82E1F3237F8C7E /* Sources */,
+				396806C9AD98CD7835CF8117 /* Frameworks */,
+				C0E2374B2A93B309CBA8DA99 /* Resources */,
+				4543329BA7292F9CB9BE2089 /* Embed launch agent */,
+				A7F175DF84AC4D80B9703F4A /* Embed SwiftPM CLI */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SwitchboardApp;
+			packageProductDependencies = (
+				09DD78ECD6E37F068350C31C /* SwitchboardUI */,
+			);
+			productName = SwitchboardApp;
+			productReference = DCC3BEF34CD139FF54E8CED0 /* Codex Switchboard.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9B825B6830C76BBC00C91FBF /* SwitchboardUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EE9B17823E6C907DCE95B464 /* Build configuration list for PBXNativeTarget "SwitchboardUITests" */;
+			buildPhases = (
+				933A62FE0D7387FEFE1099BC /* Sources */,
+				2E75E6A05C0734B93F21C986 /* Frameworks */,
+				C7DD26EAD27B936B1500A736 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2BF85A8BF9DA46294A3B8955 /* PBXTargetDependency */,
+			);
+			name = SwitchboardUITests;
+			productName = SwitchboardUITests;
+			productReference = F7793572D6B2BE3E25CE17B1 /* SwitchboardUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		DD20D0A1E97387578B8D1FE6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					6C991A7ED84DC0AF95F9C628 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					9B825B6830C76BBC00C91FBF = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = 6C991A7ED84DC0AF95F9C628;
+					};
+				};
+			};
+			buildConfigurationList = 9404A3F759E696CBA1C228A6 /* Build configuration list for PBXProject "CodexSwitchboard" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ru,
+				Base,
+			);
+			mainGroup = E74814F9551FF9825B9F6EAB;
+			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				E1751A68F511B557775FF805 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = BFE7F5CAB8942335B6CDECD3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6C991A7ED84DC0AF95F9C628 /* SwitchboardApp */,
+				9B825B6830C76BBC00C91FBF /* SwitchboardUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C0E2374B2A93B309CBA8DA99 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				69E00BBB462963FF6E3DD381 /* AppIcon.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C7DD26EAD27B936B1500A736 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A7F175DF84AC4D80B9703F4A /* Embed SwiftPM CLI */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed SwiftPM CLI";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/codex-switchboard",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "exec \"$SRCROOT/scripts/build-xcode-cli\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6E76EC90BA82E1F3237F8C7E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				34C7238F0027E67A362C0D6A /* AppMain.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		933A62FE0D7387FEFE1099BC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E55CB93B82E924047446F8D7 /* OfflineWorkspaceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		2BF85A8BF9DA46294A3B8955 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = SwitchboardApp;
+			target = 6C991A7ED84DC0AF95F9C628 /* SwitchboardApp */;
+			targetProxy = CB792798F90978E2471C3FDC /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3C8FE822D83CB4A040DD1788 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B06B75FCD92B02406E8FBC53 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.codexswitchboard.uitests;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TEST_TARGET_NAME = SwitchboardApp;
+			};
+			name = Release;
+		};
+		B2BB4FA722216BEA334F9DA2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = SwitchboardApp;
+				INFOPLIST_FILE = Packaging/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.codexswitchboard;
+				PRODUCT_MODULE_NAME = SwitchboardLauncher;
+				PRODUCT_NAME = "Codex Switchboard";
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		BB8A8F80E5AD7320E31BA41D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.codexswitchboard.uitests;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TEST_TARGET_NAME = SwitchboardApp;
+			};
+			name = Debug;
+		};
+		D48EE3B0F263B3C498FB93E7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		F1824FA60EB14B71EA8AC4C3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = SwitchboardApp;
+				INFOPLIST_FILE = Packaging/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.codexswitchboard;
+				PRODUCT_MODULE_NAME = SwitchboardLauncher;
+				PRODUCT_NAME = "Codex Switchboard";
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9404A3F759E696CBA1C228A6 /* Build configuration list for PBXProject "CodexSwitchboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3C8FE822D83CB4A040DD1788 /* Debug */,
+				D48EE3B0F263B3C498FB93E7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EE9B17823E6C907DCE95B464 /* Build configuration list for PBXNativeTarget "SwitchboardUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B06B75FCD92B02406E8FBC53 /* Release */,
+				BB8A8F80E5AD7320E31BA41D /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F9D6C8C9E29292EC7CC625EA /* Build configuration list for PBXNativeTarget "SwitchboardApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F1824FA60EB14B71EA8AC4C3 /* Release */,
+				B2BB4FA722216BEA334F9DA2 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		E1751A68F511B557775FF805 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		09DD78ECD6E37F068350C31C /* SwitchboardUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E1751A68F511B557775FF805 /* XCLocalSwiftPackageReference "." */;
+			productName = SwitchboardUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = DD20D0A1E97387578B8D1FE6 /* Project object */;
+}

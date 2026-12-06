@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+
+project="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project"
+configuration=debug
+if [[ "${CONFIGURATION:-Debug}" == Release ]]; then configuration=release; fi
+
+read -r -a architectures <<< "${ARCHS:-$(uname -m)}"
+slices=()
+for architecture in "${architectures[@]}"; do
+    case "$architecture" in arm64|x86_64) ;; *) echo "Unsupported architecture $architecture" >&2; exit 2 ;; esac
+    flags=(--scratch-path "$DERIVED_FILE_DIR/SwitchboardCLI/$architecture" --triple "$architecture-apple-macosx14.0" -c "$configuration")
+    scripts/swift build "${flags[@]}" --jobs 3 --disable-automatic-resolution --product codex-switchboard
+    binary_directory="$(scripts/swift build "${flags[@]}" --show-bin-path)"
+    slices+=("$binary_directory/codex-switchboard")
+done
+
+destination="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/codex-switchboard"
+mkdir -p "$(dirname "$destination")"
+if [[ ${#slices[@]} -eq 1 ]]; then
+    cp "${slices[0]}" "$destination"
+else
+    xcrun lipo -create "${slices[@]}" -output "$destination"
+fi
+chmod 0755 "$destination"
+identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+if [[ "$identity" == "-" ]]; then
+    /usr/bin/codesign --force --sign - --options runtime --timestamp=none "$destination"
+else
+    /usr/bin/codesign --force --sign "$identity" --options runtime "$destination"
+fi

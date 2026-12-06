@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+
+project="$(cd "$(dirname "$0")/.." && pwd)"
+requested="${1:-$(uname -m)}"
+case "$requested" in
+    arm64|aarch64)
+        runtime_arch=aarch64
+        sha=129aec211a2fcaffc7292fca4b7d9a413daa87b1cb562b83b31ed3058bb222d0
+        ;;
+    x86_64)
+        runtime_arch=x86_64
+        sha=aa52912c59d71e6bfd61ec8af2b5da193a36a333fb54bb81cc2a51da45d5957c
+        ;;
+    *) echo "Unsupported macOS architecture." >&2; exit 2 ;;
+esac
+release=0.174.0
+name="codex-$runtime_arch-apple-darwin"
+folder="$project/.build/runtime-contract/$release/$runtime_arch"
+mkdir -p "$folder"
+archive="$folder/$name.tar.gz"
+if [[ ! -x "$folder/$name" ]]; then
+    if [[ ! -s "$archive" ]]; then
+        curl --fail --location --silent --show-error --retry 2 \
+            -o "$archive.download" "https://github.com/openai/codex/releases/download/rust-v$release/$name.tar.gz"
+        mv "$archive.download" "$archive"
+    fi
+    printf '%s  %s\n' "$sha" "$archive" | /usr/bin/shasum -a 256 -c - >&2
+    /usr/bin/tar -xzf "$archive" -C "$folder"
+fi
+[[ -x "$folder/$name" ]]
+printf '%s\n' "$folder/$name"

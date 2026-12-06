@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "listener": {
+    "host": "127.0.0.1",
+    "port": 8427,
+    "panel": false
+  },
+  "stateDirectory": "/var/lib/switchboard",
+  "retentionDays": 30,
+  "upstreams": [
+    {
+      "id": "B0218F90-B818-424D-835B-65FF62C70E1A",
+      "kind": "openAI",
+      "project": "YOUR_OPENAI_PROJECT_ID",
+      "models": ["YOUR_ALLOWED_MODEL_ID"],
+      "aliases": {"coding": "YOUR_ALLOWED_MODEL_ID"},
+      "apiKeyFile": "/run/secrets/openai"
+    }
+  ],
+  "clients": [
+    {
+      "id": "1623B9C1-F85D-4C6C-B2C4-6C43468FAE48",
+      "label": "Coding client",
+      "providerID": "B0218F90-B818-424D-835B-65FF62C70E1A",
+      "keyFile": "/run/secrets/coding-client",
+      "models": ["YOUR_ALLOWED_MODEL_ID"],
+      "rpm": 30
+    }
+  ]
+}

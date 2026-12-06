@@ -1,0 +1,179 @@
+#!/bin/bash
+set -euo pipefail
+
+project="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project"
+
+configuration=release
+jobs=3
+universal=true
+dmg=true
+distribution=false
+include_gateway=false
+
+usage() {
+    cat <<'USAGE'
+Usage: scripts/package-macos [options]
+
+  -c, --configuration debug|release   SwiftPM build configuration (default: release)
+  --jobs N                            SwiftPM compilation jobs per architecture
+  --native                            Package the host architecture only
+  --app-only                          Build the .app without a disk image
+  --with-gateway                      Include a standalone switchboard-gateway binary
+  --distribution                      Developer ID signing, notarization and Gatekeeper assessment
+
+Distribution requires a Developer ID Application identity in SWITCHBOARD_CODESIGN_IDENTITY and
+a stored notarytool Keychain profile in SWITCHBOARD_NOTARY_PROFILE.
+
+An update feed can be configured at packaging time with SWITCHBOARD_UPDATE_BASE_URL and
+SWITCHBOARD_UPDATE_PUBLIC_KEY, a base64-encoded raw Ed25519 public key.
+USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -c|--configuration) configuration="${2:?Missing configuration}"; shift 2 ;;
+        --jobs) jobs="${2:?Missing job count}"; shift 2 ;;
+        --native) universal=false; shift ;;
+        --app-only) dmg=false; shift ;;
+        --with-gateway) include_gateway=true; shift ;;
+        --distribution) distribution=true; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+[[ "$(uname -s)" == Darwin ]] || { echo "macOS is required for application packaging." >&2; exit 2; }
+[[ "$configuration" == debug || "$configuration" == release ]] || { usage >&2; exit 2; }
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
+
+identity=-
+sign_flags=(--timestamp=none)
+if "$distribution"; then
+    identity="${SWITCHBOARD_CODESIGN_IDENTITY:?Set the Developer ID Application signing identity}"
+    [[ "$identity" == "Developer ID Application:"* ]] || { echo "Use a Developer ID Application identity." >&2; exit 2; }
+    : "${SWITCHBOARD_NOTARY_PROFILE:?Set a stored notarytool Keychain profile}"
+    [[ "$configuration" == release ]] && "$universal" && "$dmg" || {
+        echo "Distribution requires an optimized Universal DMG." >&2
+        exit 2
+    }
+    sign_flags=(--timestamp)
+fi
+
+host="$(uname -m)"
+case "$host" in
+    arm64) other=x86_64 ;;
+    x86_64) other=arm64 ;;
+    *) echo "Unsupported macOS architecture: $host" >&2; exit 2 ;;
+esac
+products=(SwitchboardApp codex-switchboard)
+if "$include_gateway"; then products+=(switchboard-gateway); fi
+
+build_products() {
+    local product
+    for product in "${products[@]}"; do
+        scripts/swift build "$@" -c "$configuration" --jobs "$jobs" --disable-automatic-resolution --product "$product" >&2 || return
+    done
+    scripts/swift build "$@" -c "$configuration" --show-bin-path
+}
+
+native="$(build_products)"
+if "$universal"; then
+    cross_scratch=.build/package-intel
+    if [[ "$other" == arm64 ]]; then cross_scratch=.build/package-arm; fi
+    cross="$(build_products --scratch-path "$cross_scratch" --triple "$other-apple-macosx14.0")"
+    qualifier=universal
+else
+    qualifier="$host"
+fi
+
+mkdir -p dist .build
+stage="$(mktemp -d "$project/.build/package-macos.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+
+place_binary() {
+    local product="$1" destination="$2"
+    if "$universal"; then
+        xcrun lipo -create "$native/$product" "$cross/$product" -output "$destination"
+        xcrun lipo "$destination" -verify_arch arm64 x86_64
+    else
+        cp "$native/$product" "$destination"
+        xcrun lipo "$destination" -verify_arch "$host"
+    fi
+    chmod 0755 "$destination"
+}
+
+sign_code() {
+    /usr/bin/codesign --force --sign "$identity" --options runtime "${sign_flags[@]}" "$1"
+}
+
+app="$stage/Codex Switchboard.app"
+mkdir -p "$app/Contents/"{MacOS,Helpers,Resources,Library/LaunchAgents}
+cp Packaging/Info.plist "$app/Contents/Info.plist"
+cp Packaging/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+cp Packaging/app.codexswitchboard.owner.plist "$app/Contents/Library/LaunchAgents/"
+for bundle in "$native/"*.bundle; do
+    [[ -d "$bundle" && "$bundle" != *Tests* ]] || continue
+    /usr/bin/ditto "$bundle" "$app/Contents/Resources/$(basename "$bundle")"
+done
+
+feed="${SWITCHBOARD_UPDATE_BASE_URL:-}"
+feed_key="${SWITCHBOARD_UPDATE_PUBLIC_KEY:-}"
+if [[ -n "$feed$feed_key" ]]; then
+    [[ "$feed" == https://* && "$feed_key" =~ ^[A-Za-z0-9+/]{43}=$ ]] || {
+        echo "Provide both an HTTPS feed base URL and a base64 raw Ed25519 public key." >&2
+        exit 2
+    }
+    /usr/bin/plutil -insert SwitchboardUpdateBase -string "$feed" "$app/Contents/Info.plist"
+    /usr/bin/plutil -insert SwitchboardUpdateKey -string "$feed_key" "$app/Contents/Info.plist"
+fi
+
+place_binary SwitchboardApp "$app/Contents/MacOS/SwitchboardApp"
+place_binary codex-switchboard "$app/Contents/Helpers/codex-switchboard"
+sign_code "$app/Contents/Helpers/codex-switchboard"
+if "$include_gateway"; then
+    place_binary switchboard-gateway "$app/Contents/Helpers/switchboard-gateway"
+    sign_code "$app/Contents/Helpers/switchboard-gateway"
+fi
+sign_code "$app"
+/usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
+"$app/Contents/Helpers/codex-switchboard" --version
+"$app/Contents/Helpers/codex-switchboard" rules test --demo --json >/dev/null
+
+version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")"
+image="Codex-Switchboard-$version-$qualifier.dmg"
+if "$dmg"; then
+    mkdir "$stage/volume"
+    /usr/bin/ditto "$app" "$stage/volume/Codex Switchboard.app"
+    ln -s /Applications "$stage/volume/Applications"
+    /usr/bin/hdiutil create -quiet -volname "Codex Switchboard" -srcfolder "$stage/volume" \
+        -fs HFS+ -format UDZO "$stage/$image"
+    if "$distribution"; then
+        /usr/bin/codesign --force --sign "$identity" --timestamp "$stage/$image"
+        xcrun notarytool submit "$stage/$image" --keychain-profile "$SWITCHBOARD_NOTARY_PROFILE" --wait \
+            --output-format json > "$stage/notary.json"
+        [[ "$(/usr/bin/plutil -extract status raw -o - "$stage/notary.json")" == Accepted ]] || {
+            /bin/cat "$stage/notary.json" >&2
+            exit 1
+        }
+        xcrun stapler staple "$stage/$image"
+        xcrun stapler validate "$stage/$image"
+        /usr/sbin/spctl --assess --type open --context context:primary-signature --verbose=2 "$stage/$image"
+        mkdir "$stage/mount"
+        /usr/bin/hdiutil attach -quiet -nobrowse -readonly -mountpoint "$stage/mount" "$stage/$image"
+        assess_status=0
+        /usr/sbin/spctl --assess --type execute --verbose=2 "$stage/mount/Codex Switchboard.app" || assess_status=$?
+        /usr/bin/hdiutil detach -quiet "$stage/mount"
+        [[ "$assess_status" -eq 0 ]] || exit "$assess_status"
+    fi
+    /usr/bin/hdiutil verify -quiet "$stage/$image"
+    mv -f "$stage/$image" "dist/$image"
+    (cd dist && /usr/bin/shasum -a 256 "$image" > "$image.sha256")
+fi
+
+rm -rf "dist/Codex Switchboard.app"
+mv "$app" "dist/Codex Switchboard.app"
+cp -p "dist/Codex Switchboard.app/Contents/Helpers/codex-switchboard" dist/codex-switchboard
+if "$include_gateway"; then cp -p "dist/Codex Switchboard.app/Contents/Helpers/switchboard-gateway" dist/switchboard-gateway; fi
+printf '%s\n' "$project/dist/Codex Switchboard.app" "$project/dist/codex-switchboard"
+if "$dmg"; then printf '%s\n' "$project/dist/$image" "$project/dist/$image.sha256"; fi

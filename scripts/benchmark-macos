@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+
+project="$(cd "$(dirname "$0")/.." && pwd)"
+app="${1:-$project/dist/Codex Switchboard.app}"
+exec /usr/bin/python3 - "$app/Contents/MacOS/SwitchboardApp" <<'PY'
+import json
+import statistics
+import subprocess
+import sys
+import time
+
+results = []
+for _ in range(3):
+    start = time.monotonic()
+    report = subprocess.run(
+        [sys.argv[1], "--demo", "--english", "--demo-count", "50", "--benchmark"],
+        check=True, capture_output=True, timeout=12, text=True,
+    )
+    result = json.loads(report.stdout)
+    result["processWallMilliseconds"] = round((time.monotonic() - start) * 1000, 3)
+    results.append(result)
+
+print(json.dumps({
+    "runs": results,
+    "medianWindowAttachmentMilliseconds": statistics.median(v["windowAttachmentMilliseconds"] for v in results),
+    "medianCachedSelectionMilliseconds": statistics.median(v["cachedSelectionMedianMilliseconds"] for v in results),
+}, indent=2))
+PY

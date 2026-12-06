@@ -1,0 +1,58 @@
+name: macOS
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the toolchain and package pins
+        run: |
+          xcodebuild -version
+          scripts/swift --version | grep -F "$(cat .swift-version)"
+          cmp Package.resolved CodexSwitchboard.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Run Swift tests with the pinned App Server contract
+        run: |
+          export SWITCHBOARD_TEST_CODEX="$(scripts/install-test-runtime)"
+          scripts/swift test --disable-automatic-resolution --jobs 3
+      - name: Build and verify the locally signed Universal DMG
+        run: scripts/package-macos --configuration debug --with-gateway
+      - name: Check Responses and SSE with the OpenAI SDK and a local HTTPS upstream
+        run: |
+          python3 -m venv "$RUNNER_TEMP/switchboard-sdk"
+          "$RUNNER_TEMP/switchboard-sdk/bin/python" -m pip install openai==3.65.0
+          "$RUNNER_TEMP/switchboard-sdk/bin/python" scripts/smoke-openai-sdk dist/switchboard-gateway
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-ad-hoc-universal
+          path: |
+            dist/*.dmg
+            dist/*.sha256
+          if-no-files-found: error
+
+  ui-test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise the offline workspace in XCUITest
+        run: |
+          xcodebuild test -project CodexSwitchboard.xcodeproj -scheme CodexSwitchboard \
+            -disableAutomaticPackageResolution -destination 'platform=macOS' \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/SwitchboardUI.xcresult"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-ui-results
+          path: ${{ runner.temp }}/SwitchboardUI.xcresult
+          if-no-files-found: warn

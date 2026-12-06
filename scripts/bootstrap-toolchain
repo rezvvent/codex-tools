@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+
+project="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$project"
+version="$(<.swift-version)"
+[[ "$(uname -s)" == Darwin && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+folder="$project/.build/toolchain"
+toolchain="$folder/expanded/swift-$version-RELEASE-osx-package.pkg/Payload/usr/bin/swift"
+if [[ ! -x "$toolchain" ]]; then
+    mkdir -p "$folder"
+    package="$folder/swift-$version.pkg"
+    url="https://download.swift.org/swift-$version-release/xcode/swift-$version-RELEASE/swift-$version-RELEASE-osx.pkg"
+    if [[ ! -s "$package" ]]; then
+        curl --fail --location --silent --show-error --retry 2 -o "$package.download" "$url"
+        mv "$package.download" "$package"
+    fi
+    signature="$(LC_ALL=C /usr/sbin/pkgutil --check-signature "$package")"
+    if ! /usr/bin/grep -Fq 'Developer ID Installer: Swift Open Source (V9AUD2URP3)' <<< "$signature"; then
+        echo "The package does not match the Swift.org signing identity." >&2
+        exit 1
+    fi
+    /usr/sbin/pkgutil --expand-full "$package" "$folder/expanded"
+fi
+"$toolchain" --version

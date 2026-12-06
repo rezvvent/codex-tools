@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+project="$(cd "$(dirname "$0")/.." && pwd)"
+local_toolchain="$project/.build/toolchain/expanded/swift-6.3.3-RELEASE-osx-package.pkg/Payload/usr/bin/swift"
+if [[ -n "${SWITCHBOARD_SWIFT:-}" ]]; then
+    swift_bin="$SWITCHBOARD_SWIFT"
+elif [[ -x "$local_toolchain" ]]; then
+    swift_bin="$local_toolchain"
+    if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
+        export SDKROOT="${SDKROOT:-/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk}"
+    fi
+else
+    swift_bin="$(command -v swift)"
+fi
+exec "$swift_bin" "$@"

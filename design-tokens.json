@@ -1,0 +1,24 @@
+{
+  "color": {
+    "frame": { "light": "#F0EFEC", "dark": "#161519" },
+    "sheet": { "light": "#FCFBF8", "dark": "#1D1C20" },
+    "panel": { "light": "#FFFFFF", "dark": "#252429" },
+    "recessed": { "light": "#F5F3EF", "dark": "#2D2B31" },
+    "selected": { "light": "#E7E4DF", "dark": "#343238" },
+    "border": { "light": "#E6E2DD", "dark": "#3B3941" },
+    "controlBorder": { "light": "#D6D2CB", "dark": "#514F58" },
+    "highContrastBorder": { "light": "#918E87", "dark": "#77747E" },
+    "track": { "light": "#E9E6E0", "dark": "#4A4751" },
+    "foreground": { "light": "#232226", "dark": "#F5F3F4" },
+    "muted": { "light": "#615E66", "dark": "#B6B2BD" },
+    "accent": { "light": "#5149B5", "dark": "#ABA3F7" },
+    "success": { "light": "#236849", "dark": "#8AD0AD" },
+    "warning": { "light": "#8B5219", "dark": "#F1BD7C" },
+    "danger": { "light": "#A23542", "dark": "#FFA0A8" }
+  },
+  "space": { "sheetInset": 8, "group": 16, "pageInset": 24 },
+  "radius": { "control": 7, "panel": 12, "sheet": 16 },
+  "control": { "height": 34 },
+  "typography": { "family": "SF Pro", "pageTitle": "title / semibold", "sectionTitle": "headline / semibold", "body": "callout", "metadata": "caption", "numbers": "tabular" },
+  "motion": { "gestureScrollMs": 180, "gestureScrollCurve": [0.23, 1, 0.32, 1] }
+}
