@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <unistd.h>
 
 static int serve_python(char **argv, int argc) {
@@ -23,7 +24,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "app-server") == 0) {
         return serve_python(argv, argc);
     }
-    if (argc < 3 || strcmp(argv[argc - 2], "--") != 0 || strcmp(argv[argc - 1], "fixture-pass-through") != 0) {
+    if (argc < 3 || strcmp(argv[argc - 2], "--") != 0) {
         fputs("fixture: arguments changed\n", stderr);
         return 70;
     }
@@ -35,6 +36,16 @@ int main(int argc, char **argv) {
     const char *home = getenv("CODEX_HOME");
     if (!profile || !home || !strstr(home, profile)) return 72;
     if (getenv("OPENAI_API_KEY") || getenv("CHATGPT_AUTH_TOKEN") || getenv("CODEX_SQLITE_HOME")) return 73;
+    if (strcmp(argv[argc - 1], "fixture-disconnect") == 0) {
+        signal(SIGHUP, SIG_IGN);
+        char path[4096];
+        if (snprintf(path, sizeof(path), "%s/terminal-ready", home) >= sizeof(path)) return 74;
+        FILE *ready = fopen(path, "w");
+        if (!ready) return 74;
+        fclose(ready);
+        for (;;) pause();
+    }
+    if (strcmp(argv[argc - 1], "fixture-pass-through") != 0) return 70;
     printf("fixture received PTY and preserved environment isolation (%s)\n", profile);
     return 42;
 }

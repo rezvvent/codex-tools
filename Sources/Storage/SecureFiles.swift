@@ -119,16 +119,12 @@ package enum SecureFiles {
 package final class FileLease: Sendable {
     private let descriptor: Int32
 
-    package init(_ url: URL, shared: Bool = false, survivesExec: Bool = false) throws {
+    package init(_ url: URL, shared: Bool = false) throws {
         let fd = try SecureFiles.privateDescriptor(url, flags: O_RDWR | O_CREAT)
         guard flock(fd, (shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0 else {
             let code = errno
             close(fd)
             throw code == EWOULDBLOCK ? Failure.busy : Failure.integrity
-        }
-        if survivesExec, fcntl(fd, F_SETFD, 0) == -1 {
-            close(fd)
-            throw Failure.integrity
         }
         descriptor = fd
     }
@@ -139,6 +135,13 @@ package final class FileLease: Sendable {
 }
 
 extension WorkspacePaths {
+    package func cliProjectLease(cwd: String, project: Project?) throws -> FileLease? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        // A launch from the unregistered home folder doesn't claim a project.
+        if project == nil, cwd == SecureFiles.canonicalPath(home) { return nil }
+        return try FileLease(projectLock(project?.path ?? cwd), shared: project?.sharedAccess == true)
+    }
+
     package func projectLock(_ path: String) throws -> URL {
         let directory = try SecureFiles.directory(root.appendingPathComponent("Activity", isDirectory: true))
         let digest = SHA256.hash(data: Data(path.utf8)).prefix(20).map { String(format: "%02x", $0) }.joined()

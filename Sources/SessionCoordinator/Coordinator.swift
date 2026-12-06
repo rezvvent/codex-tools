@@ -181,7 +181,7 @@ package actor Coordinator {
         return id
     }
 
-    package func prepareCLI(profile: UUID?, project: UUID?, cwd: String) async throws -> LaunchSpec {
+    package func prepareCLI(profile: UUID?, project: UUID?, cwd: String, preflight: Bool = false) async throws -> LaunchSpec {
         guard !stopping else { throw Failure.cancelled }
         guard let canonical = SecureFiles.canonicalPath(cwd) else { throw Failure.notFound }
         let binding = if let project { try self.project(project) }
@@ -189,13 +189,14 @@ package actor Coordinator {
             .max { $0.path.count < $1.path.count } }
         let id = try resolve(target: .cli, override: profile, in: binding)
         let lease = try FileLease(paths.activityLock(id), shared: true)
-        defer { withExtendedLifetime(lease) {} }
-        let (ready, server) = try await profiles.ready(id, fresh: true)
+        let directory = preflight ? try paths.cliProjectLease(cwd: canonical, project: binding) : nil
+        defer { withExtendedLifetime((lease, directory)) {} }
+        let (ready, server) = try await profiles.ready(id, fresh: !preflight)
         guard ready.multiWorkspaceHome != true else { throw Failure.unsupported }
         let cwdPath = project == nil ? canonical : binding?.path ?? canonical
         try await server.checkConfiguration(cwd: cwdPath)
         let spec = try await runtimes.spec(for: id, settings: store.settings())
-        if var binding { binding.lastOpened = .now; try store.save(binding) }
+        if !preflight, var binding { binding.lastOpened = .now; try store.save(binding) }
         return LaunchSpec(runtime: spec, profile: ready, project: binding)
     }
 

@@ -531,7 +531,7 @@ struct ReleaseManifest: Codable, Sendable {
 
 enum Updates {
     private struct Signed: Decodable { let payload: Data; let signature: Data }
-    static let installedVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.1"
+    static let installedVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.2"
     private static let base = (Bundle.main.infoDictionary?["SwitchboardUpdateBase"] as? String).flatMap(URL.init(string:))
     private static let key = (Bundle.main.infoDictionary?["SwitchboardUpdateKey"] as? String).flatMap { Data(base64Encoded: $0) }
     static var isConfigured: Bool { base?.scheme == "https" && key?.count == 32 }

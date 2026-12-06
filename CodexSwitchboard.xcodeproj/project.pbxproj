@@ -22,7 +22,7 @@
 			containerPortal = DD20D0A1E97387578B8D1FE6 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 6C991A7ED84DC0AF95F9C628;
-			remoteInfo = SwitchboardApp;
+			remoteInfo = CodexSwitchboardApp;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -138,9 +138,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		6C991A7ED84DC0AF95F9C628 /* SwitchboardApp */ = {
+		6C991A7ED84DC0AF95F9C628 /* CodexSwitchboardApp */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = F9D6C8C9E29292EC7CC625EA /* Build configuration list for PBXNativeTarget "SwitchboardApp" */;
+			buildConfigurationList = F9D6C8C9E29292EC7CC625EA /* Build configuration list for PBXNativeTarget "CodexSwitchboardApp" */;
 			buildPhases = (
 				6E76EC90BA82E1F3237F8C7E /* Sources */,
 				396806C9AD98CD7835CF8117 /* Frameworks */,
@@ -152,11 +152,11 @@
 			);
 			dependencies = (
 			);
-			name = SwitchboardApp;
+			name = CodexSwitchboardApp;
 			packageProductDependencies = (
 				09DD78ECD6E37F068350C31C /* SwitchboardUI */,
 			);
-			productName = SwitchboardApp;
+			productName = "Codex Switchboard";
 			productReference = DCC3BEF34CD139FF54E8CED0 /* Codex Switchboard.app */;
 			productType = "com.apple.product-type.application";
 		};
@@ -214,7 +214,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				6C991A7ED84DC0AF95F9C628 /* SwitchboardApp */,
+				6C991A7ED84DC0AF95F9C628 /* CodexSwitchboardApp */,
 				9B825B6830C76BBC00C91FBF /* SwitchboardUITests */,
 			);
 		};
@@ -283,8 +283,8 @@
 /* Begin PBXTargetDependency section */
 		2BF85A8BF9DA46294A3B8955 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			name = SwitchboardApp;
-			target = 6C991A7ED84DC0AF95F9C628 /* SwitchboardApp */;
+			name = CodexSwitchboardApp;
+			target = 6C991A7ED84DC0AF95F9C628 /* CodexSwitchboardApp */;
 			targetProxy = CB792798F90978E2471C3FDC /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -363,7 +363,7 @@
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
-				TEST_TARGET_NAME = SwitchboardApp;
+				TEST_TARGET_NAME = CodexSwitchboardApp;
 			};
 			name = Release;
 		};
@@ -407,7 +407,7 @@
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
-				TEST_TARGET_NAME = SwitchboardApp;
+				TEST_TARGET_NAME = CodexSwitchboardApp;
 			};
 			name = Debug;
 		};
@@ -514,7 +514,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		F9D6C8C9E29292EC7CC625EA /* Build configuration list for PBXNativeTarget "SwitchboardApp" */ = {
+		F9D6C8C9E29292EC7CC625EA /* Build configuration list for PBXNativeTarget "CodexSwitchboardApp" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				F1824FA60EB14B71EA8AC4C3 /* Release */,

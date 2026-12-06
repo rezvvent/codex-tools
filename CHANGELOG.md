@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+### Fixed
+
+- Release profile and project locks when Terminal closes, even if Codex does not exit on its own.
+- Open the selected profile from Overview without acquiring a project lock on the unregistered home folder. Show launch errors in Switchboard before opening Terminal.
+- Keep the launch target picker and profile cards in place when switching accounts or showing a status message.
+
 ## 0.2.1
 
 ### Fixed

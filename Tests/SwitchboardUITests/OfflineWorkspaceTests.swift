@@ -15,8 +15,17 @@ final class OfflineWorkspaceTests: XCTestCase {
         studio.click()
         XCTAssertEqual(current.label, "Product Studio")
 
+        let position = current.frame.origin
         app.buttons["refresh-quotas"].click()
+        XCTAssertTrue(app.staticTexts["workspace-notice"].waitForExistence(timeout: 3))
         XCTAssertEqual(current.label, "Product Studio")
+        XCTAssertEqual(current.frame.origin, position)
+
+        let cli = app.radioButtons["CLI"]
+        XCTAssertTrue(cli.exists)
+        let targetPosition = cli.frame.origin
+        cli.click()
+        XCTAssertEqual(cli.frame.origin, targetPosition)
     }
 
     @MainActor

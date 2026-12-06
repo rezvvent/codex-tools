@@ -1,4 +1,5 @@
 import CodexRuntime
+import Darwin
 import Domain
 import Foundation
 import Storage
@@ -163,6 +164,14 @@ private func project(_ name: String, paths: WorkspacePaths, owner: Owner) async 
         let switched = try await invoke(owner, .prepareCLI, ["cwd": .string(folder.path)])
         #expect(switched["profile"]["id"].string == work.id.uuidString)
         #expect(switched["runtime"]["home"].string == (try paths.home(work.id)).path)
+
+        do {
+            let projectLease = try FileLease(paths.projectLock(folder.path))
+            defer { withExtendedLifetime(projectLease) {} }
+            await #expect(throws: Failure.busy) {
+                _ = try await invoke(owner, .prepareCLI, ["cwd": .string(folder.path), "preflight": .bool(true)])
+            }
+        }
 
         let revision = try #require(try await invoke(owner, .watchQuotas).string)
         var update = b
@@ -385,33 +394,69 @@ func realCodexHandshakeSchemaAndTwoEmptyHomes() async throws {
     } catch { await owner.close(); throw error }
     await owner.close()
 
-    let quotaRead = try FileLease(paths.activityLock(id), shared: true)
-    defer { withExtendedLifetime(quotaRead) {} }
-    let child = Process()
-    child.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-    child.arguments = ["-q", "/dev/null", cli.path, "run", "--profile", id.uuidString,
-                       "--project", work.id.uuidString, "--", "--", "fixture-pass-through"]
     var env = RuntimeDiscovery.environment()
     env["SWITCHBOARD_HOME"] = paths.root.path
     env["CODEX_HOME"] = "/wrong-path"
     env["OPENAI_API_KEY"] = "mock-secret-cli-should-strip"
     env["CHATGPT_AUTH_TOKEN"] = "mock-token-cli-should-strip"
     env["CODEX_SQLITE_HOME"] = "/wrong-state"
+    let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
+    let arguments = ["run", "--profile", id.uuidString]
+    let projectArguments = ["--project", work.id.uuidString]
+
+    do {
+        let quotaRead = try FileLease(paths.activityLock(id), shared: true)
+        let homeLease = try FileLease(paths.projectLock(home.path))
+        defer { withExtendedLifetime((quotaRead, homeLease)) {} }
+        for options in [projectArguments, []] {
+            let child = Process()
+            child.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+            child.currentDirectoryURL = home
+            child.arguments = ["-q", "/dev/null", cli.path] + arguments + options + ["--", "--", "fixture-pass-through"]
+            child.environment = env
+            child.standardInput = FileHandle.nullDevice
+            let combined = Pipe()
+            child.standardOutput = combined
+            child.standardError = combined
+            try child.run()
+            defer { if child.isRunning { child.terminate() } }
+            _ = try await eventually(within: .seconds(15)) { child.isRunning ? nil : true }
+            let raw = try #require(try combined.fileHandleForReading.readToEnd())
+            let output = String(decoding: raw, as: UTF8.self)
+            #expect(child.terminationStatus == 42, Comment(rawValue: output))
+            #expect(output.contains("fixture received PTY and preserved environment isolation"))
+            #expect(output.contains("Fixture CLI"))
+            #expect(!output.contains("mock-secret-cli-should-strip"))
+            #expect(!output.contains("mock-token-cli-should-strip"))
+        }
+    }
+
+    var master: Int32 = -1
+    var slave: Int32 = -1
+    var tty = [CChar](repeating: 0, count: Int(PATH_MAX))
+    try #require(openpty(&master, &slave, &tty, nil, nil) == 0)
+    defer { close(master) }
+    let terminal = FileHandle(fileDescriptor: slave, closeOnDealloc: true)
+    defer { try? terminal.close() }
+    let child = Process()
+    child.executableURL = cli
+    child.arguments = arguments + projectArguments + ["--", "--", "fixture-disconnect"]
     child.environment = env
-    child.standardInput = FileHandle.nullDevice
-    let combined = Pipe()
-    child.standardOutput = combined
-    child.standardError = combined
+    child.standardInput = terminal
+    child.standardOutput = terminal
+    child.standardError = terminal
     try child.run()
     defer { if child.isRunning { child.terminate() } }
-    _ = try await eventually(within: .seconds(15)) { child.isRunning ? nil : true }
-    let raw = try #require(try combined.fileHandleForReading.readToEnd())
-    let output = String(decoding: raw, as: UTF8.self)
-    #expect(child.terminationStatus == 42, Comment(rawValue: output))
-    #expect(output.contains("fixture received PTY and preserved environment isolation"))
-    #expect(output.contains("Fixture CLI"))
-    #expect(!output.contains("mock-secret-cli-should-strip"))
-    #expect(!output.contains("mock-token-cli-should-strip"))
+
+    let ready = try paths.home(id).appendingPathComponent("terminal-ready")
+    _ = try await eventually(within: .seconds(15)) { FileManager.default.fileExists(atPath: ready.path) ? true : nil }
+    #expect(throws: Failure.busy) { _ = try FileLease(paths.activityLock(id)) }
+    #expect(throws: Failure.busy) { _ = try FileLease(paths.projectLock(work.path)) }
+    try #require(revoke(tty) == 0)
+    _ = try await eventually { child.isRunning ? nil : true }
+    #expect(child.terminationStatus == 128 + SIGKILL)
+    _ = try FileLease(paths.activityLock(id))
+    _ = try FileLease(paths.projectLock(work.path))
 }
 
 @Test func wakeRefreshReadsTheOriginalProfileFromPersistentState() async throws {

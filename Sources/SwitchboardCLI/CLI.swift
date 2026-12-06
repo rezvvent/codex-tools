@@ -12,7 +12,7 @@ struct CLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "codex-switchboard",
         abstract: "Manage isolated Codex profiles, quota and local API access.",
-        version: "0.2.1",
+        version: "0.2.2",
         subcommands: [ProfilesCommand.self, Login.self, Logout.self, Use.self, Run.self, Quota.self, Status.self,
                       RulesCommand.self, GatewayCommand.self, LogsCommand.self, BackupCommand.self, Doctor.self, ServiceCommand.self]
     )
@@ -338,9 +338,8 @@ struct Run: AsyncParsableCommand {
                 if let project { request["project"] = .string(project) }
                 let spec = try await client.cli(.prepareCLI, request, options: options).decoded(PreparedSpec.self)
                 let working = project != nil ? spec.project?.path ?? cwd : cwd
-                let account = try FileLease(paths.activityLock(spec.profile.id), shared: true, survivesExec: true)
-                let directory = try FileLease(paths.projectLock(spec.project?.path ?? working),
-                                              shared: spec.project?.sharedAccess == true, survivesExec: true)
+                let account = try FileLease(paths.activityLock(spec.profile.id), shared: true)
+                let directory = try paths.cliProjectLease(cwd: working, project: spec.project)
                 let view = try await client.cli(.overview, options: options).decoded(WorkspaceView.self)
                 guard let current = view.profiles.first(where: { $0.id == spec.profile.id }),
                       current.scope == spec.profile.scope, current.eligibleForWork,
@@ -355,22 +354,11 @@ struct Run: AsyncParsableCommand {
             diagnostic("Codex Switchboard • " + label)
             var environment = prepared.spec.runtime.environment
             environment["CODEX_SWITCHBOARD_PROFILE"] = profile.id.uuidString
-            withExtendedLifetime((prepared.account, prepared.workspace)) {
-                Self.exec(prepared.spec.runtime.binary.path, argv, environment: environment)
+            let status = try withExtendedLifetime((prepared.account, prepared.workspace)) {
+                try TerminalProcess.run(prepared.spec.runtime.binary.path, arguments: argv, environment: environment)
             }
-            throw Failure.unavailable
+            if status != 0 { throw ExitCode(status) }
         }
-    }
-
-    private static func exec(_ path: String, _ arguments: [String], environment: [String: String]) {
-        guard !arguments.contains(where: { $0.utf8.contains(0) }) else { return }
-        var argv = ([path] + arguments).map { strdup($0) } + [nil]
-        var envp = environment.sorted { $0.key < $1.key }.map { strdup($0.key + "=" + $0.value) } + [nil]
-        defer {
-            for case let item? in argv { free(item) }
-            for case let item? in envp { free(item) }
-        }
-        _ = execve(path, &argv, &envp)
     }
 
     struct PreparedSpec: Decodable, Sendable {
@@ -383,7 +371,7 @@ struct Run: AsyncParsableCommand {
         let spec: PreparedSpec
         let directory: String
         let account: FileLease
-        let workspace: FileLease
+        let workspace: FileLease?
     }
 }
 

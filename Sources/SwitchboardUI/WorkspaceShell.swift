@@ -13,8 +13,6 @@ struct RootView: View {
             HStack(spacing: 0) {
                 sidebar.frame(width: sidebarWidth)
                 VStack(spacing: 0) {
-                    if let issue = model.issue { notice(issue, failure: true) }
-                    else if let message = model.message { notice(message, failure: false) }
                     if model.loading { loading }
                     else { page }
                 }
@@ -24,6 +22,10 @@ struct RootView: View {
                 .overlay {
                     sheet.strokeBorder(Theme.border(scheme, increase: contrast == .increased), lineWidth: 1)
                         .allowsHitTesting(false)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if let issue = model.issue { notice(issue, failure: true) }
+                    else if let message = model.message { notice(message, failure: false) }
                 }
                 .padding([.trailing, .bottom], Theme.sheetInset)
             }
@@ -196,7 +198,8 @@ struct RootView: View {
     }
 
     private func notice(_ value: String, failure: Bool) -> some View {
-        HStack(spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: Theme.controlRadius)
+        return HStack(spacing: 8) {
             Image(systemName: failure ? "exclamationmark.triangle" : "checkmark.circle")
                 .foregroundStyle(failure ? Theme.warning : Theme.good).accessibilityHidden(true)
             Text(value).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -211,9 +214,14 @@ struct RootView: View {
         .padding(.leading, Theme.spacing)
         .padding(.trailing, 4)
         .padding(.vertical, 3)
-        .background((failure ? Theme.warning : Theme.good).opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.controlRadius))
-        .padding(.horizontal, Theme.pageInset)
-        .padding(.top, Theme.spacing)
+        .background((failure ? Theme.warning : Theme.good).opacity(0.08), in: shape)
+        .background(Theme.surface(scheme), in: shape)
+        .overlay {
+            shape.strokeBorder(Theme.border(scheme, increase: contrast == .increased), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .frame(maxWidth: 470)
+        .padding(Theme.spacing)
         .accessibilityIdentifier("workspace-notice")
     }
 }

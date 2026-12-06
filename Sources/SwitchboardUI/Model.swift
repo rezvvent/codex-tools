@@ -288,7 +288,7 @@ final class AppModel {
             _ = try await self.call(.select, ["id": self.id(profile.id), "target": .string(target.rawValue),
                                               "prepareDesktop": .bool(desktop != nil)])
             if let desktop { try await DesktopLauncher.open(desktop, profileID: profile.id) }
-            if opensClient && target == .cli { try self.openCLI(profileID: profile.id) }
+            if opensClient && target == .cli { try await self.openCLI(profileID: profile.id) }
             self.message = self.t("Default updated · ", "Профиль по умолчанию обновлён · ") + self.targetName(target) +
                 " · " + (profile.workspace ?? profile.name)
         }
@@ -394,12 +394,22 @@ final class AppModel {
     }
 
     func launchCLI(_ project: Project) {
-        guard demo == nil else { return }
-        perform { try self.openCLI(project: project) }
+        guard demo == nil, !openingClient else { return }
+        openingClient = true
+        perform {
+            defer { self.openingClient = false }
+            try await self.openCLI(project: project)
+        }
     }
 
-    private func openCLI(project: Project? = nil, profileID: UUID? = nil) throws {
+    private func openCLI(project: Project? = nil, profileID: UUID? = nil) async throws {
         guard let binary = cliHelper else { throw Failure.notFound }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var request: [String: JSON] = ["cwd": .string(home), "preflight": .bool(true)]
+        if let project { request["project"] = id(project.id) }
+        if let profileID { request["id"] = id(profileID) }
+        _ = try await call(.prepareCLI, request)
+
         let paths = try WorkspacePaths()
         let directory = try SecureFiles.directory(paths.root.appendingPathComponent("Launchers", isDirectory: true))
         let launcher = directory.appendingPathComponent(UUID().uuidString + ".command")
@@ -408,7 +418,7 @@ final class AppModel {
         if let profileID { arguments += ["--profile", profileID.uuidString] }
         let script = "#!/bin/bash\n/bin/rm -f -- \"$0\"\n" +
             "export SWITCHBOARD_HOME=" + shell(paths.root.path) + "\n" +
-            "cd -- " + shell(FileManager.default.homeDirectoryForCurrentUser.path) + " || exit 1\n" +
+            "cd -- " + shell(home) + " || exit 1\n" +
             "exec " + arguments.map(shell).joined(separator: " ") + "\n"
         try SecureFiles.writeAtomically(Data(script.utf8), to: launcher, permissions: 0o700, creatingOnly: true)
         guard NSWorkspace.shared.open(launcher) else {

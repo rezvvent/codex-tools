@@ -86,7 +86,7 @@ package actor AppServer {
         do {
             let response = try await request("initialize", [
                 "clientInfo": .object(["name": .string("codex-switchboard"), "title": .string("Codex Switchboard"),
-                                       "version": .string("0.2.1")]),
+                                       "version": .string("0.2.2")]),
                 "capabilities": .object(["experimentalApi": .bool(contract.experimental)])
             ])
             guard let home = response["codexHome"].string,

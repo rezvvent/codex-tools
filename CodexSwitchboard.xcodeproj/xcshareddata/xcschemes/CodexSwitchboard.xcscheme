@@ -16,7 +16,7 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "6C991A7ED84DC0AF95F9C628"
                BuildableName = "Codex Switchboard.app"
-               BlueprintName = "SwitchboardApp"
+               BlueprintName = "CodexSwitchboardApp"
                ReferencedContainer = "container:CodexSwitchboard.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -46,7 +46,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "6C991A7ED84DC0AF95F9C628"
             BuildableName = "Codex Switchboard.app"
-            BlueprintName = "SwitchboardApp"
+            BlueprintName = "CodexSwitchboardApp"
             ReferencedContainer = "container:CodexSwitchboard.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
@@ -79,7 +79,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "6C991A7ED84DC0AF95F9C628"
             BuildableName = "Codex Switchboard.app"
-            BlueprintName = "SwitchboardApp"
+            BlueprintName = "CodexSwitchboardApp"
             ReferencedContainer = "container:CodexSwitchboard.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -96,7 +96,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "6C991A7ED84DC0AF95F9C628"
             BuildableName = "Codex Switchboard.app"
-            BlueprintName = "SwitchboardApp"
+            BlueprintName = "CodexSwitchboardApp"
             ReferencedContainer = "container:CodexSwitchboard.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

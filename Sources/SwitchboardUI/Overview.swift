@@ -165,8 +165,8 @@ struct Overview: View {
                 .layoutPriority(1)
                 Spacer(minLength: 4)
                 HStack(spacing: 8) {
-                    targetPicker
                     launchButton(profile)
+                    targetPicker
                 }
                 .fixedSize(horizontal: true, vertical: false)
             } else {
@@ -181,7 +181,7 @@ struct Overview: View {
                 targetPicker
             }
         }
-        .frame(minHeight: 46)
+        .frame(minHeight: 56)
     }
 
     private func profileSubtitle(_ profile: Profile) -> String {
@@ -211,13 +211,12 @@ struct Overview: View {
         return Button {
             if accessIssue { model.showAccount(profile.id) }
             else if needsSignIn { model.sheet = profile.kind == .chatGPT ? .login(profile.id) : .api(profile.id) }
-            else if model.demo == nil && model.selectedFor == .desktop {
+            else if model.demo == nil && (model.selectedFor == .desktop || model.selectedFor == .cli) {
                 model.choose(profile)
             }
             else if let project = model.workspace.projects.first {
                 model.openProject(project, target: model.selectedFor)
             }
-            else if model.demo == nil && model.selectedFor == .cli { model.choose(profile) }
             else { model.addProject(openIn: model.selectedFor) }
         } label: {
             Label(accessIssue ? model.t("Account details", "Подробности аккаунта") :
@@ -466,8 +465,8 @@ private struct ProfileCarousel: View {
                 .onChange(of: displayed, initial: true) { _, value in
                     guard let value else { return }
                     if scrollWithGesture && !reduceMotion {
-                        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)) { reader.scrollTo(value, anchor: .center) }
-                    } else { reader.scrollTo(value, anchor: .center) }
+                        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)) { reader.scrollTo(value) }
+                    } else { reader.scrollTo(value) }
                     scrollWithGesture = false
                 }
                 .onChange(of: model.active?.id, initial: true) { resetPreview() }

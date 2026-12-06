@@ -290,7 +290,8 @@ package actor Owner {
                                                          prepareDesktop: values["prepareDesktop"].bool ?? true))
         case .previous: return try JSON.encode(await sessions.previous(target: target(), project: optionalID("project")))
         case .prepareCLI:
-            return try JSON.encode(await sessions.prepareCLI(profile: optionalID("id"), project: optionalID("project"), cwd: string("cwd")))
+            return try JSON.encode(await sessions.prepareCLI(profile: optionalID("id"), project: optionalID("project"),
+                                                             cwd: string("cwd"), preflight: values["preflight"].bool == true))
         case .quota:
             let profile = try store.profile(id())
             if values["cached"].bool == true { return try JSON.encode(store.lastSnapshot(for: profile)) }

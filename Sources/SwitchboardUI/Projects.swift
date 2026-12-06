@@ -117,7 +117,7 @@ struct Projects: View {
                 } label: { Image(systemName: project.pinned ? "pin.fill" : "pin") }
                     .help(model.t("Pin project", "Закрепить проект"))
                 Menu(model.t("Open in…", "Открыть в…")) {
-                    Button("Codex CLI") { model.launchCLI(project) }.disabled(model.demo != nil)
+                    Button("Codex CLI") { model.launchCLI(project) }.disabled(model.demo != nil || model.openingClient)
                     Button("Visual Studio Code") { openIDE(project) }.disabled(model.demo != nil)
                     Button("Codex macOS") { openDesktop() }.disabled(model.demo != nil)
                     Divider()
