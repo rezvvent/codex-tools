@@ -322,6 +322,19 @@ func realCodexHandshakeSchemaAndTwoEmptyHomes() async throws {
         #expect(try await second.request("account/read", ["refreshToken": .bool(false)])["account"] == .null)
         #expect(!FileManager.default.fileExists(atPath: a.home + "/auth.json"))
         #expect(!FileManager.default.fileExists(atPath: b.home + "/auth.json"))
+
+        if contract.supports("config/batchWrite") {
+            let config = URL(fileURLWithPath: a.home).appendingPathComponent("config.toml")
+            try SecureFiles.writeAtomically(Data("[history]\npersistence = \"none\"\n".utf8), to: config)
+            try await first.prepareDesktopConfiguration()
+            let saved = try SecureFiles.read(config)
+            let text = try #require(String(data: saved, encoding: .utf8))
+            #expect(text.contains("cli_auth_credentials_store = \"keyring\""))
+            #expect(text.contains("persistence = \"none\""))
+            #expect(!FileManager.default.fileExists(atPath: b.home + "/config.toml"))
+            try await first.prepareDesktopConfiguration()
+            #expect(try SecureFiles.read(config) == saved)
+        }
     } catch { await first.stop(); await second.stop(); throw error }
     await first.stop()
     await second.stop()

@@ -26,11 +26,16 @@ package enum RuntimeDiscovery {
 
     package static func locate(explicit path: String? = nil) async throws -> RuntimeBinary {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let applications = ["/Applications", home + "/Applications"]
+        let bundles = applications.flatMap { ["\($0)/Codex.app", "\($0)/ChatGPT.app"] }
+        let bundled = bundles.flatMap { bundle -> [String] in
+            let resources = bundle + "/Contents/Resources"
+            return [resources + "/codex-cli/CodexCLI.app/Contents/MacOS/codex", resources + "/codex"]
+        }
         let paths = path.map { [$0] } ?? [
             home + "/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-            home + "/.cargo/bin/codex",
-            "/Applications/Codex.app/Contents/Resources/codex"
-        ]
+            home + "/.cargo/bin/codex"
+        ] + bundled
         for item in paths {
             guard item.hasPrefix("/") else { throw Failure.invalidInput }
             let url = URL(fileURLWithPath: item).resolvingSymlinksInPath()
@@ -142,14 +147,20 @@ package struct RuntimeSpec: Codable, Sendable {
         return result
     }
 
-    package func options() -> [String] {
+    var configurationOverrides: [(key: String, value: JSON)] {
         [
-            "-c", "cli_auth_credentials_store=\"keyring\"",
-            "-c", "mcp_oauth_credentials_store=\"keyring\"",
-            "-c", "sqlite_home=" + Self.quoted(state),
-            "-c", "log_dir=" + Self.quoted(logs),
-            "-c", "analytics.enabled=false"
+            ("cli_auth_credentials_store", .string("keyring")),
+            ("mcp_oauth_credentials_store", .string("keyring")),
+            ("sqlite_home", .string(state)),
+            ("log_dir", .string(logs)),
+            ("analytics.enabled", .bool(false))
         ]
+    }
+
+    package func options() -> [String] {
+        configurationOverrides.flatMap { key, value in
+            ["-c", key + "=" + (value.string.map(Self.quoted) ?? String(value.bool == true))]
+        }
     }
 
     private static func quoted(_ value: String) -> String {

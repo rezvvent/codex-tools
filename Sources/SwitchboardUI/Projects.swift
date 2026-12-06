@@ -22,6 +22,7 @@ struct Projects: View {
             PageHeader(title: model.t("Projects", "Проекты"), detail: model.t("Working folders, chat history and launch targets.", "Рабочие папки, история чатов и цели запуска.")) {
                 Button { model.addProject() } label: { Label(model.t("Add project", "Добавить проект"), systemImage: "folder.badge.plus") }
                     .buttonStyle(WorkButtonStyle(kind: model.workspace.projects.isEmpty ? .primary : .secondary))
+                    .accessibilityIdentifier("add-project")
             }
             if model.workspace.projects.isEmpty {
                 BlankState(icon: "folder", title: model.t("No projects yet", "Проектов пока нет"),

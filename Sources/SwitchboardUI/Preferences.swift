@@ -112,8 +112,8 @@ struct Preferences: View {
             }
             if !ide.isEmpty { Text(ide).font(.caption).foregroundStyle(.secondary) }
             Toggle(model.t("Enable experimental workspace switching", "Экспериментальный выбор пространства"), isOn: $pending.experimentalWorkspaces)
-            Text(model.t("The built-in client and CLI have separate defaults. IDE and desktop accounts are confirmed in those apps.",
-                         "Встроенный клиент и CLI используют отдельные профили по умолчанию. Аккаунты IDE и приложения подтверждаются в них."))
+            Text(model.t("Built-in Codex, Desktop and CLI have separate defaults. Selecting a profile opens Desktop or Terminal for that target.",
+                         "У встроенного Codex, Desktop и CLI разные профили по умолчанию. Выбор профиля открывает Desktop или терминал для этой цели."))
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             SectionTitle(title: model.t("Codex in Terminal", "Codex в терминале"))
@@ -531,7 +531,7 @@ struct ReleaseManifest: Codable, Sendable {
 
 enum Updates {
     private struct Signed: Decodable { let payload: Data; let signature: Data }
-    private static let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    private static let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
     private static let base = (Bundle.main.infoDictionary?["SwitchboardUpdateBase"] as? String).flatMap(URL.init(string:))
     private static let key = (Bundle.main.infoDictionary?["SwitchboardUpdateKey"] as? String).flatMap { Data(base64Encoded: $0) }
     static var isConfigured: Bool { base?.scheme == "https" && key?.count == 32 }

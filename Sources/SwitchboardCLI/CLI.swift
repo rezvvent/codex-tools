@@ -12,7 +12,7 @@ struct CLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "codex-switchboard",
         abstract: "Manage isolated Codex profiles, quota and local API access.",
-        version: "0.1.0",
+        version: "0.2.0",
         subcommands: [ProfilesCommand.self, Login.self, Logout.self, Use.self, Run.self, Quota.self, Status.self,
                       RulesCommand.self, GatewayCommand.self, LogsCommand.self, BackupCommand.self, Doctor.self, ServiceCommand.self]
     )

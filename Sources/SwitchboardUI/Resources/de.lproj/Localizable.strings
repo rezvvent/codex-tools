@@ -290,7 +290,14 @@
 "Open account details to check access." = "Öffne die Kontodetails, um den Zugriff zu prüfen.";
 "Open browser again" = "Browser erneut öffnen";
 "Open Codex CLI" = "Codex CLI öffnen";
-"Open in Codex" = "In Codex öffnen";
+"Open built-in Codex" = "Integriertes Codex öffnen";
+"Open Codex Desktop" = "Codex Desktop öffnen";
+"Open in Desktop" = "In Desktop öffnen";
+"Choose a project folder" = "Projektordner auswählen";
+"Folder path" = "Ordnerpfad";
+"Browse…" = "Durchsuchen …";
+"Open project" = "Projekt öffnen";
+"Enter the path to an existing folder." = "Gib den Pfad zu einem vorhandenen Ordner ein.";
 "Open in…" = "Öffnen in…";
 "Open Login Items" = "Anmeldeobjekte öffnen";
 "Open offline demo" = "Offline-Demo öffnen";
@@ -480,7 +487,7 @@
 "That port could not be bound. Choose a free port." = "Dieser Port konnte nicht gebunden werden. Wähle einen freien Port.";
 "The added entry was removed." = "Der hinzugefügte Eintrag wurde entfernt.";
 "The backup contains profile metadata, projects, selections and rules. Restored profiles require sign-in." = "Das Backup enthält Profilmetadaten, Projekte, Auswahlen und Regeln. Melde wiederhergestellte Profile erneut an.";
-"The built-in client and CLI have separate defaults. IDE and desktop accounts are confirmed in those apps." = "Der integrierte Client und die CLI haben eigene Standardprofile. Bestätige das IDE- oder Desktop-Konto in der jeweiligen App.";
+"Built-in Codex, Desktop and CLI have separate defaults. Selecting a profile opens Desktop or Terminal for that target." = "Integriertes Codex, Desktop und CLI haben eigene Standardprofile. Wenn du ein Profil auswählst, öffnet sich je nach Ziel Desktop oder Terminal.";
 "The connection closed or returned an invalid response." = "Die Verbindung wurde geschlossen oder lieferte eine ungültige Antwort.";
 "The last request failed. Retry refresh." = "Die letzte Abfrage ist fehlgeschlagen. Aktualisiere erneut.";
 "The offline demo uses sample quota data." = "Die Offline-Demo verwendet Beispielkontingente.";

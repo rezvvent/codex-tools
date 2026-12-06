@@ -84,7 +84,7 @@ package actor Coordinator {
     }
 
     package func choose(_ id: UUID, target: Target, projectID: UUID? = nil) async throws -> Selection {
-        guard !stopping, [.embedded, .cli, .api].contains(target) else { throw Failure.unsupported }
+        guard !stopping, [.embedded, .cli, .desktop, .api].contains(target) else { throw Failure.unsupported }
         let key = selectionKey(target, project: projectID)
         let token = (manualGeneration[key] ?? 0) + 1
         manualGeneration[key] = token
@@ -99,8 +99,12 @@ package actor Coordinator {
             guard profile.kind != .chatGPT && profile.eligibleForWork && profile.api != nil else { throw Failure.authentication }
             _ = try await profiles.apiKey(id)
         } else {
-            (profile, _) = try await profiles.ready(id)
-            if target == .cli, profile.multiWorkspaceHome == true { throw Failure.unsupported }
+            let (current, server) = try await profiles.ready(id, fresh: target == .desktop)
+            profile = current
+            if target == .cli || target == .desktop {
+                guard profile.multiWorkspaceHome != true else { throw Failure.unsupported }
+            }
+            if target == .desktop { try await server.prepareDesktopConfiguration() }
         }
         guard !stopping, manualGeneration[key] == token, profile.eligibleForWork else { throw Failure.conflict }
         if let projectID, let project = try store.projects().first(where: { $0.id == projectID }),

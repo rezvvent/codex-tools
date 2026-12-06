@@ -110,7 +110,8 @@ public struct SwitchboardApplication: App {
         }
 
         MenuBarExtra {
-            let active = model.selection(.embedded)
+            let active = model.active
+            Text(model.targetName(model.selectedFor))
             Text(active.map { $0.name + " · " + ( $0.workspace ?? model.billing($0.kind)) }
                  ?? model.t("Choose a Codex profile", "Выберите профиль Codex"))
             if let active, let next = model.workspace.snapshots[active.id]?.windows.compactMap(\.resetsAt).filter({ $0 > .now }).min() {
@@ -118,13 +119,10 @@ public struct SwitchboardApplication: App {
             }
             Divider()
             ForEach(model.visibleProfiles.prefix(15)) { profile in
-                Button {
-                    model.selectedFor = .embedded
-                    model.choose(profile)
-                } label: {
+                Button { model.choose(profile) } label: {
                     Label(profile.name + " · " + (profile.workspace ?? model.billing(profile.kind)), systemImage: menuStatus(profile))
                 }
-                .disabled(model.demo == nil && !profile.eligibleForWork)
+                .disabled(model.openingClient || (model.demo == nil && !profile.eligibleForWork))
             }
             Divider()
             Button(model.t("Open Switchboard", "Открыть Switchboard")) {

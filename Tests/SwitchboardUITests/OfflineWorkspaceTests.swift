@@ -39,6 +39,39 @@ final class OfflineWorkspaceTests: XCTestCase {
     }
 
     @MainActor
+    func testAddsFirstProjectByFolderPath() throws {
+        continueAfterFailure = false
+        let files = FileManager.default
+        let storage = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: storage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: storage) }
+        let project = storage.appendingPathComponent("Example Project", isDirectory: true)
+        try files.createDirectory(at: project, withIntermediateDirectories: false)
+
+        let app = XCUIApplication()
+        app.launchArguments = ["--english"]
+        app.launchEnvironment["SWITCHBOARD_HOME"] = storage.path
+        app.launch()
+        defer { app.terminate() }
+
+        let projects = app.buttons["nav-projects"]
+        XCTAssertTrue(projects.waitForExistence(timeout: 8))
+        projects.click()
+        let addProject = app.buttons["add-project"]
+        XCTAssertTrue(addProject.waitForExistence(timeout: 5))
+        addProject.click()
+
+        let path = app.textFields["project-folder-path"]
+        XCTAssertTrue(path.waitForExistence(timeout: 3))
+        path.click()
+        path.typeText(project.path)
+        app.buttons["confirm-project-folder"].click()
+
+        XCTAssertTrue(app.staticTexts["Example Project"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["chat-input"].exists)
+    }
+
+    @MainActor
     func testBrowsingShowsQuotaWithoutChangingDefaultAndResetOpensAccount() {
         let app = launchDemo()
         let current = app.descendants(matching: .any)["active-profile"]

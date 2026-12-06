@@ -83,7 +83,7 @@ package actor QuotaMonitor {
     package func activeIDs() -> Set<UUID> { Set(inFlight.keys).union(mutating) }
 
     package func watchedIDs() -> Set<UUID> {
-        let selected = [Target.embedded, .cli].compactMap { try? store.selection($0).profileID }
+        let selected = [Target.embedded, .cli, .desktop].compactMap { try? store.selection($0).profileID }
         return Set(selected.filter { monitoredProfile($0) != nil })
     }
 
@@ -140,9 +140,7 @@ package actor QuotaMonitor {
             let previous = try store.confirmedSnapshot(for: current)
             let snapshot = QuotaSnapshot.decode(from: metrics, profile: current, source: .read)
             try store.snapshot(snapshot)
-            let pointer = try store.selection(.embedded)
-            let activeCLI = try store.selection(.cli)
-            let interval: TimeInterval = pointer.profileID == id || activeCLI.profileID == id ? 60 : 180
+            let interval: TimeInterval = watchedIDs().contains(id) ? 60 : 180
             nextPoll[id] = .now.addingTimeInterval(interval + Double.random(in: 0...10))
             await outcome?(snapshot)
             await notify(profile: current, current: snapshot, previous: previous, settings: settings)

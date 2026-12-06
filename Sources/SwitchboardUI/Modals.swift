@@ -5,6 +5,7 @@ import ProfileService
 import Storage
 import SwiftUI
 import SwitchboardCore
+import UniformTypeIdentifiers
 
 struct ModalBody: View {
     @Environment(AppModel.self) private var model
@@ -25,6 +26,7 @@ struct ModalBody: View {
                 if let profile = model.workspace.profiles.first(where: { $0.id == id }) { ModelRoutingEditor(profile: profile) }
             case .workspace(let id):
                 if let profile = model.workspace.profiles.first(where: { $0.id == id }) { WorkspaceSheet(profile: profile) }
+            case .projectFolder(let target): ProjectFolderSheet(target: target)
             case .client: ClientSheet(existing: nil)
             case .clientEdit(let id):
                 if let client = model.workspace.clients.first(where: { $0.id == id }) { ClientSheet(existing: client) }
@@ -73,6 +75,68 @@ struct SheetLayout<Content: View>: View {
         }
         .padding(22)
         .frame(width: width)
+    }
+}
+
+private struct ProjectFolderSheet: View {
+    @Environment(AppModel.self) private var model
+    let target: Target?
+    @State private var path = ""
+    @State private var browsing = false
+    @State private var saving = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        SheetLayout(title: model.t("Choose a project folder", "Выберите папку проекта")) {
+            HStack(spacing: 8) {
+                TextField(model.t("Folder path", "Путь к папке"), text: $path)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focused)
+                    .accessibilityIdentifier("project-folder-path")
+                Button(model.t("Browse…", "Выбрать…")) { browsing = true }
+            }
+            HStack {
+                Spacer()
+                Button(model.t("Cancel", "Отмена")) { model.sheet = nil }
+                Button(saving ? model.t("Saving…", "Сохранение…") :
+                       target == nil ? model.t("Add project", "Добавить проект") : model.t("Open project", "Открыть проект")) {
+                    save()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(path.isEmpty)
+                .accessibilityIdentifier("confirm-project-folder")
+            }
+        }
+        .disabled(saving)
+        .onAppear { focused = true }
+        .fileImporter(isPresented: $browsing, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let folder):
+                path = folder.path
+                model.issue = nil
+            case .failure(let error):
+                model.show(error)
+            }
+        }
+    }
+
+    private func save() {
+        let expanded = (path as NSString).expandingTildeInPath
+        var isDirectory = ObjCBool(false)
+        guard let canonical = SecureFiles.canonicalPath(expanded),
+              FileManager.default.fileExists(atPath: canonical, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            model.issue = model.t("Enter the path to an existing folder.", "Укажите путь к существующей папке.")
+            return
+        }
+        saving = true
+        model.perform {
+            defer { saving = false }
+            let project = try await model.registerProject(URL(fileURLWithPath: canonical, isDirectory: true))
+            model.sheet = nil
+            model.openProject(project, target: target)
+        }
     }
 }
 

@@ -86,7 +86,7 @@ package actor AppServer {
         do {
             let response = try await request("initialize", [
                 "clientInfo": .object(["name": .string("codex-switchboard"), "title": .string("Codex Switchboard"),
-                                       "version": .string("0.1.0")]),
+                                       "version": .string("0.2.0")]),
                 "capabilities": .object(["experimentalApi": .bool(contract.experimental)])
             ])
             guard let home = response["codexHome"].string,
@@ -104,6 +104,26 @@ package actor AppServer {
         if let cwd { params["cwd"] = .string(cwd) }
         let result = try await request("config/read", params)
         try spec.verifyConfiguration(result)
+    }
+
+    package func prepareDesktopConfiguration() async throws {
+        let result = try await request("config/read", ["includeLayers": .bool(true)])
+        try spec.verifyConfiguration(result)
+        let file = spec.home + "/config.toml"
+        guard let user = result["layers"].array?.first(where: { $0["name"]["type"].string == "user" }),
+              let version = user["version"].string else { throw Failure.incompatible }
+        let edits = spec.configurationOverrides.compactMap { key, value -> JSON? in
+            let current = key.split(separator: ".").reduce(user["config"]) { $0[String($1)] }
+            guard current != value else { return nil }
+            return .object(["keyPath": .string(key), "value": value, "mergeStrategy": .string("replace")])
+        }
+        guard !edits.isEmpty else { return }
+        let write = try await request("config/batchWrite", [
+            "edits": .array(edits),
+            "filePath": .string(file),
+            "expectedVersion": .string(version)
+        ])
+        guard write["filePath"].string.flatMap({ SecureFiles.canonicalPath($0) }) == file else { throw Failure.integrity }
     }
 
     package func request(_ method: String, _ params: [String: JSON]? = nil,

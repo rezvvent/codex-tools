@@ -290,7 +290,14 @@
 "Open account details to check access." = "Abre los detalles de la cuenta para comprobar el acceso.";
 "Open browser again" = "Volver a abrir el navegador";
 "Open Codex CLI" = "Abrir Codex CLI";
-"Open in Codex" = "Abrir en Codex";
+"Open built-in Codex" = "Abrir Codex integrado";
+"Open Codex Desktop" = "Abrir Codex Desktop";
+"Open in Desktop" = "Abrir en Desktop";
+"Choose a project folder" = "Elige la carpeta del proyecto";
+"Folder path" = "Ruta de la carpeta";
+"Browse…" = "Explorar…";
+"Open project" = "Abrir proyecto";
+"Enter the path to an existing folder." = "Introduce la ruta de una carpeta existente.";
 "Open in…" = "Abrir en…";
 "Open Login Items" = "Abrir ítems de inicio";
 "Open offline demo" = "Abrir demo sin conexión";
@@ -480,7 +487,7 @@
 "That port could not be bound. Choose a free port." = "No se pudo usar ese puerto. Elige un puerto libre.";
 "The added entry was removed." = "Se eliminó la entrada añadida.";
 "The backup contains profile metadata, projects, selections and rules. Restored profiles require sign-in." = "La copia incluye metadatos de perfiles, proyectos, selecciones y reglas. Inicia sesión en los perfiles restaurados.";
-"The built-in client and CLI have separate defaults. IDE and desktop accounts are confirmed in those apps." = "El cliente integrado y la CLI tienen perfiles predeterminados independientes. Confirma la cuenta del IDE o de escritorio en su propia aplicación.";
+"Built-in Codex, Desktop and CLI have separate defaults. Selecting a profile opens Desktop or Terminal for that target." = "Codex integrado, Desktop y la CLI tienen perfiles predeterminados independientes. Al seleccionar un perfil se abre Desktop o Terminal, según el destino.";
 "The connection closed or returned an invalid response." = "Se cerró la conexión o llegó una respuesta no válida.";
 "The last request failed. Retry refresh." = "Falló la última consulta. Vuelve a actualizar.";
 "The offline demo uses sample quota data." = "La demo sin conexión usa datos de cuota de ejemplo.";

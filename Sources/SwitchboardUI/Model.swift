@@ -45,6 +45,7 @@ struct Word {
 
 enum Modal: Identifiable {
     case add, palette, edit(UUID), login(UUID), api(UUID), modelRouting(UUID), workspace(UUID), client, clientEdit(UUID), rotateKey(UUID), backup, diagnostics, integrations, about
+    case projectFolder(Target?)
     var id: String {
         switch self {
         case .add: "add"
@@ -54,6 +55,7 @@ enum Modal: Identifiable {
         case .api(let id): "api-" + id.uuidString
         case .modelRouting(let id): "model-routing-" + id.uuidString
         case .workspace(let id): "workspace-" + id.uuidString
+        case .projectFolder: "project-folder"
         case .client: "client"
         case .clientEdit(let id): "client-edit-" + id.uuidString
         case .rotateKey(let id): "client-rotate-" + id.uuidString
@@ -77,6 +79,7 @@ final class AppModel {
     var message: String?
     var loading = false
     var refreshing = false
+    var openingClient = false
     var selectedFor = Target.embedded
     var inspectedProfileID: UUID?
     var projectID: UUID?
@@ -265,7 +268,7 @@ final class AppModel {
         section = .accounts
     }
 
-    func choose(_ profile: Profile) {
+    func choose(_ profile: Profile, launch: Bool = true) {
         if demo != nil {
             let before = workspace.targets[selectedFor.rawValue]
             guard before?.profileID != profile.id else { return }
@@ -276,8 +279,15 @@ final class AppModel {
             return
         }
         let target = selectedFor
+        let opensClient = launch && (target == .cli || target == .desktop)
+        guard !openingClient else { return }
+        if opensClient { openingClient = true }
         perform(profile: profile) {
+            defer { if opensClient { self.openingClient = false } }
+            let desktop = if opensClient && target == .desktop { try await DesktopLauncher.applicationURL() } else { nil as URL? }
             _ = try await self.call(.select, ["id": self.id(profile.id), "target": .string(target.rawValue)])
+            if let desktop { try await DesktopLauncher.open(desktop, profileID: profile.id) }
+            if opensClient && target == .cli { try self.openCLI(profileID: profile.id) }
             self.message = self.t("Default updated · ", "Профиль по умолчанию обновлён · ") + self.targetName(target) +
                 " · " + (profile.workspace ?? profile.name)
         }
@@ -355,22 +365,25 @@ final class AppModel {
         section = .projects
     }
 
-    func addProject() {
-        guard demo == nil else { setProject(workspace.projects[0]); return }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = t("Add project", "Добавить проект")
-        guard panel.runModal() == .OK, let selected = panel.url,
-              let canonical = SecureFiles.canonicalPath(selected.path) else { return }
-        let url = URL(fileURLWithPath: canonical, isDirectory: true)
-        if let existing = workspace.projects.first(where: { $0.path == url.path }) { setProject(existing); return }
-        perform {
-            let value = Project(name: url.lastPathComponent, path: url.path)
-            let project = try await self.call(.project, payload: JSON.encode(value)).decoded(Project.self)
-            self.setProject(project)
+    func openProject(_ project: Project, target: Target?) {
+        if target == .cli && demo == nil { launchCLI(project) }
+        else { setProject(project) }
+    }
+
+    func addProject(openIn target: Target? = nil) {
+        if demo != nil {
+            if let project = workspace.projects.first { openProject(project, target: target) }
+        } else {
+            sheet = .projectFolder(target)
         }
+    }
+
+    func registerProject(_ folder: URL) async throws -> Project {
+        if let existing = workspace.projects.first(where: { $0.path == folder.path }) { return existing }
+        let value = Project(name: folder.lastPathComponent, path: folder.path)
+        let project = try await call(.project, payload: JSON.encode(value)).decoded(Project.self)
+        if !workspace.projects.contains(where: { $0.id == project.id }) { workspace.projects.append(project) }
+        return project
     }
 
     var cliHelper: URL? {
@@ -381,16 +394,25 @@ final class AppModel {
 
     func launchCLI(_ project: Project) {
         guard demo == nil else { return }
-        perform {
-            guard let binary = self.cliHelper else { throw Failure.notFound }
-            let paths = try WorkspacePaths()
-            let directory = try SecureFiles.directory(paths.root.appendingPathComponent("Launchers", isDirectory: true))
-            let launcher = directory.appendingPathComponent(UUID().uuidString + ".command")
-            let script = "#!/bin/bash\n/bin/rm -f -- \"$0\"\nexec " +
-                self.shell(binary.path) + " run --project " + self.shell(project.id.uuidString) + "\n"
-            try SecureFiles.writeAtomically(Data(script.utf8), to: launcher)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: launcher.path)
-            guard NSWorkspace.shared.open(launcher) else { throw Failure.unavailable }
+        perform { try self.openCLI(project: project) }
+    }
+
+    private func openCLI(project: Project? = nil, profileID: UUID? = nil) throws {
+        guard let binary = cliHelper else { throw Failure.notFound }
+        let paths = try WorkspacePaths()
+        let directory = try SecureFiles.directory(paths.root.appendingPathComponent("Launchers", isDirectory: true))
+        let launcher = directory.appendingPathComponent(UUID().uuidString + ".command")
+        var arguments = [binary.path, "run"]
+        if let project { arguments += ["--project", project.id.uuidString] }
+        if let profileID { arguments += ["--profile", profileID.uuidString] }
+        let script = "#!/bin/bash\n/bin/rm -f -- \"$0\"\n" +
+            "export SWITCHBOARD_HOME=" + shell(paths.root.path) + "\n" +
+            "cd -- " + shell(FileManager.default.homeDirectoryForCurrentUser.path) + " || exit 1\n" +
+            "exec " + arguments.map(shell).joined(separator: " ") + "\n"
+        try SecureFiles.writeAtomically(Data(script.utf8), to: launcher, permissions: 0o700, creatingOnly: true)
+        guard NSWorkspace.shared.open(launcher) else {
+            try? FileManager.default.removeItem(at: launcher)
+            throw Failure.unavailable
         }
     }
 
@@ -401,7 +423,7 @@ final class AppModel {
         case .embedded: t("Built-in", "Встроенный")
         case .cli: "CLI"
         case .ide: "IDE"
-        case .desktop: "Codex macOS"
+        case .desktop: "Codex Desktop"
         case .api: "API"
         }
     }

@@ -16,6 +16,7 @@ package struct Contract: Sendable {
 
     private static let responseFiles = [
         "initialize": "v1/InitializeResponse", "config/read": "v2/ConfigReadResponse",
+        "config/batchWrite": "v2/ConfigWriteResponse",
         "account/read": "v2/GetAccountResponse", "account/login/start": "v2/LoginAccountResponse",
         "account/login/cancel": "v2/CancelLoginAccountResponse", "account/logout": "v2/LogoutAccountResponse",
         "account/rateLimits/read": "v2/GetAccountRateLimitsResponse",

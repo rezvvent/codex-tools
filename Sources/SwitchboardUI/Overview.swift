@@ -192,31 +192,41 @@ struct Overview: View {
     private var targetPicker: some View {
         Picker(model.t("Launch target", "Цель запуска"), selection: Bindable(model).selectedFor) {
             Text(model.t("Built-in", "Встроенный")).tag(Target.embedded)
+            Text("Desktop").tag(Target.desktop)
             Text("CLI").tag(Target.cli)
         }
-        .labelsHidden().pickerStyle(.segmented).frame(width: 160)
+        .labelsHidden().pickerStyle(.segmented).frame(width: 222)
+        .disabled(model.openingClient)
         .accessibilityIdentifier("launch-target")
     }
 
     private func launchButton(_ profile: Profile) -> some View {
         let accessIssue = profile.availability == .denied || profile.availability == .offline
         let needsSignIn = profile.authorization != .connected && !accessIssue
+        let openTitle = switch model.selectedFor {
+        case .cli: model.t("Open Codex CLI", "Открыть Codex CLI")
+        case .desktop: model.t("Open Codex Desktop", "Открыть Codex Desktop")
+        default: model.t("Open built-in Codex", "Открыть встроенный Codex")
+        }
         return Button {
             if accessIssue { model.showAccount(profile.id) }
             else if needsSignIn { model.sheet = profile.kind == .chatGPT ? .login(profile.id) : .api(profile.id) }
-            else if let project = model.workspace.projects.first {
-                if model.selectedFor == .cli && model.demo == nil { model.launchCLI(project) }
-                else { model.setProject(project) }
+            else if model.demo == nil && model.selectedFor == .desktop {
+                model.choose(profile)
             }
-            else { model.addProject() }
+            else if let project = model.workspace.projects.first {
+                model.openProject(project, target: model.selectedFor)
+            }
+            else if model.demo == nil && model.selectedFor == .cli { model.choose(profile) }
+            else { model.addProject(openIn: model.selectedFor) }
         } label: {
-            Label(accessIssue ? model.t("Account details", "Подробности аккаунта") : needsSignIn ? model.t("Sign in", "Войти") :
-                    model.selectedFor == .cli ? model.t("Open Codex CLI", "Открыть Codex CLI") : model.t("Open in Codex", "Открыть в Codex"),
+            Label(accessIssue ? model.t("Account details", "Подробности аккаунта") :
+                    needsSignIn ? model.t("Sign in", "Войти") : openTitle,
                   systemImage: accessIssue ? "info.circle" : needsSignIn ? "person.badge.key" : "arrow.up.right")
                 .fixedSize()
         }
         .buttonStyle(WorkButtonStyle(kind: .primary))
-        .disabled(needsSignIn && model.demo != nil)
+        .disabled(model.openingClient || (needsSignIn && model.demo != nil))
         .accessibilityIdentifier("open-in-codex")
     }
 
@@ -404,10 +414,15 @@ private struct ProfileCarousel: View {
                 Text(profiles.count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(Theme.muted)
                     .padding(.leading, 3)
                 Spacer(minLength: 0)
-                if model.selectedFor == .cli, profiles.indices.contains(index), profiles[index].id != model.active?.id {
-                    Button(model.t("Use in CLI", "Выбрать для CLI")) { activate(profiles[index]) }
+                if model.selectedFor == .cli || model.selectedFor == .desktop,
+                   profiles.indices.contains(index), profiles[index].id != model.active?.id {
+                    let cli = model.selectedFor == .cli
+                    Button(cli ? model.t("Use in CLI", "Выбрать для CLI") : model.t("Open in Desktop", "Открыть в Desktop")) {
+                        activate(profiles[index])
+                    }
                         .buttonStyle(WorkButtonStyle())
-                        .accessibilityIdentifier("use-in-cli")
+                        .disabled(model.openingClient)
+                        .accessibilityIdentifier(cli ? "use-in-cli" : "use-in-desktop")
                 }
                 Text(model.t("Remaining quota", "Остаток квоты"))
                     .font(.caption).foregroundStyle(Theme.muted).padding(.trailing, 4)
@@ -429,6 +444,7 @@ private struct ProfileCarousel: View {
                                 ProfileChoice(profile: profile, active: active, previewed: previewed, now: now)
                             }
                             .buttonStyle(RowButtonStyle())
+                            .disabled(model.openingClient)
                             .containerRelativeFrame(.horizontal, count: max(1, min(profiles.count, columns)), spacing: 8)
                             .id(profile.id)
                             .accessibilityIdentifier("pick-" + profile.name)
@@ -481,8 +497,8 @@ private struct ProfileCarousel: View {
             .accessibilityIdentifier(direction < 0 ? "previous-profile" : "next-profile")
     }
 
-    private func activate(_ profile: Profile) {
-        if profile.eligibleForWork || model.demo != nil { model.choose(profile) }
+    private func activate(_ profile: Profile, launch: Bool = true) {
+        if profile.eligibleForWork || model.demo != nil { model.choose(profile, launch: launch) }
         else if profile.availability == .denied || profile.availability == .offline { model.showAccount(profile.id) }
         else { model.sheet = profile.kind == .chatGPT ? .login(profile.id) : .api(profile.id) }
     }
@@ -492,7 +508,7 @@ private struct ProfileCarousel: View {
         guard profiles.indices.contains(next) else { return }
         scrollWithGesture = gesture
         displayed = profiles[next].id
-        if gesture && model.workspace.settings.swipeSelect { activate(profiles[next]) }
+        if gesture && model.workspace.settings.swipeSelect { activate(profiles[next], launch: false) }
     }
 }
 

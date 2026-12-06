@@ -25,7 +25,7 @@ Codex Switchboard is a SwiftUI app for developers who work across personal and o
 | Feature | What you can do |
 | --- | --- |
 | Live quota view | See remaining quota, window duration, reset times, and the last observed or confirmed reading. |
-| Profile switching | Choose independent defaults for the built-in Codex client and Terminal. Browse with arrows or a trackpad. |
+| Profile switching | Choose independent defaults for built-in Codex, Codex Desktop, and Terminal. |
 | Project workspaces | Bind a folder to a profile, launch Codex, and review the chat and its Git changes. |
 | Rules | Simulate quota exhaustion and suggest or select a profile for a separate, allowed project. |
 | Local API gateway | Issue client keys for approved API projects, route allowed models, and inspect usage. |
@@ -36,7 +36,7 @@ Codex Switchboard is a SwiftUI app for developers who work across personal and o
 1. Download the Universal DMG from [GitHub Releases](https://github.com/rezvvent/codex-tools/releases). Open it and drag **Codex Switchboard** to **Applications**.
 2. In **Settings → Codex and launch targets**, check the detected Codex executable or choose it manually. The pinned integration tests use Codex CLI **0.174.0**.
 3. Choose **Add profile → ChatGPT**, sign in through the browser, then confirm the account and workspace shown in Switchboard. Repeat for each account.
-4. Open **Overview** to compare quotas. Choose **Built-in** or **CLI** before selecting the account for future launches.
+4. Open **Overview** to compare quotas. Choose **Desktop** or **CLI**, then click a profile to open that client. Choose **Built-in** to work in a project chat inside Switchboard.
 
 The downloadable build uses local ad-hoc signing. **Explore offline demo** opens a sample workspace with quota, account, and project scenarios.
 
@@ -46,12 +46,17 @@ open -na 'dist/Codex Switchboard.app' --args --demo --language es
 
 Change the language in **Settings → Appearance and input → Language**. The language changes immediately and persists between launches. **System** follows a supported macOS language preference.
 
+## Open Codex Desktop with a profile
+
+Select **Desktop** in **Overview** and click a connected profile. Switchboard opens the installed OpenAI desktop app with the profile’s Codex home, Keychain login, and a private Desktop data directory. Selecting the profile again focuses its running instance. Each profile has its own Desktop window.
+
 ## Switch accounts in Terminal
+
+Select **CLI** in **Overview** and click a connected profile to start Codex in a new terminal session. To use the same default when typing `codex` yourself, connect the zsh integration.
 
 1. Open **Settings → Codex and launch targets → Codex in Terminal** and choose **Connect codex in zsh**.
 2. Open a new Terminal window. Switchboard installs a managed zsh hook for the ordinary `codex` command.
-3. In **Overview**, select **CLI**. Click the desired profile, or swipe to it and choose **Use in CLI**. Enable **Select profile when a swipe ends** to commit the selection with the gesture.
-4. Run `codex` in Terminal. Switchboard verifies the selected account and starts Codex in its isolated home. The CLI prints the profile and workspace used for the launch.
+3. Run `codex` in Terminal. Switchboard verifies the selected account and starts Codex in its isolated home. The CLI prints the profile and workspace used for the launch.
 
 ```bash
 codex
@@ -64,7 +69,7 @@ Open sessions keep their original account. An explicit project binding takes pre
 
 - **Provider events.** Switchboard watches Codex App Server quota notifications and updates the interface when a new observation is saved. Unreported windows keep their recent values until a later reading. [Codex App Server account events](https://learn.chatgpt.com/docs/app-server)
 - **After each turn.** Completing a managed Codex turn schedules a confirmed read. Closely spaced events share a refresh. Notifications and confirmed reads have separate trust levels for quota rules.
-- **Background checks.** The selected app and CLI profiles are checked about once a minute, and other monitored profiles about every three minutes. The owner also checks after a reported reset, waking the Mac, or regaining network access.
+- **Background checks.** Selected profiles are checked about once a minute, and other monitored profiles about every three minutes. The owner also checks after a reported reset, waking the Mac, or regaining network access.
 - **Local controls.** Use **Refresh** for an immediate check. In **Settings → Background and notifications**, configure monitoring, warning thresholds, quiet hours, and optional launch at login.
 
 A change made by a separate Codex process appears when Codex reports the updated quota or the next check reads it. Switchboard retains the last reading across temporary connection failures.
