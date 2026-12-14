@@ -81,6 +81,20 @@ enum Migrations {
                 """, arguments: [day.timeIntervalSince1970])
             for value in historical { try Store.countGatewayUsage(value, in: db) }
         }
+        migrator.registerMigration("04_task_progress") { db in
+            try db.execute(sql: """
+                CREATE TABLE task_progress (
+                    job_id TEXT PRIMARY KEY NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+                    continued_from TEXT UNIQUE REFERENCES jobs(id) ON DELETE SET NULL,
+                    payload BLOB NOT NULL
+                );
+                """)
+        }
+        migrator.registerMigration("05_project_backup_profile") { db in
+            try db.execute(sql: """
+                ALTER TABLE project_bindings ADD COLUMN backup_profile_id TEXT REFERENCES profiles(id) ON DELETE SET NULL
+                """)
+        }
         return migrator
     }
 }

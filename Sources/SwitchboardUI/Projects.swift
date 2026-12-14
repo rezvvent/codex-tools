@@ -13,6 +13,7 @@ struct Projects: View {
     @State private var sending = false
     @State private var review = false
     @State private var previousChoice: UUID?
+    @State private var inspectingHistory = false
     @State private var diff = ""
     @State private var showDiff = false
     @State private var demoAnswer = ""
@@ -49,6 +50,7 @@ struct Projects: View {
         .onAppear { if model.projectID == nil { model.projectID = model.workspace.projects.first?.id } }
         .onChange(of: model.projectID) { _, _ in
             threads = []; pickedModel = ""; availableModels = []; demoAnswer = ""; previousChoice = nil
+            inspectingHistory = false
         }
         .task(id: model.jobID) { await pollChat() }
         .sheet(isPresented: $showDiff) {
@@ -132,16 +134,40 @@ struct Projects: View {
                 .font(.caption)
             LabeledContent(model.t("CLI profile", "Профиль CLI"), value: model.selection(.cli, project: project)?.name ?? "—").font(.caption)
             Picker(model.t("Project binding", "Привязка проекта"), selection: Binding(
-                get: { project.profileID }, set: { id in var updated = project; updated.profileID = id; update(updated) }
+                get: { project.profileID }, set: { id in
+                    var updated = project
+                    updated.profileID = id
+                    if updated.backupProfileID == id { updated.backupProfileID = nil }
+                    update(updated)
+                }
             )) {
                 Text(model.t("Follow target default", "Профиль цели по умолчанию")).tag(nil as UUID?)
                 ForEach(model.visibleProfiles.filter { $0.kind != .organization }) { profile in Text(profile.name).tag(Optional(profile.id)) }
             }
+            if model.demo == nil { backupProfilePicker(project) }
             Toggle(model.t("Allow simultaneous sessions in this folder", "Разрешить параллельные сессии в папке"),
                    isOn: Binding(get: { project.sharedAccess }, set: { value in var updated = project; updated.sharedAccess = value; update(updated) }))
                 .font(.caption)
         }
         .padding(13).panel()
+    }
+
+    private func backupProfilePicker(_ project: Project) -> some View {
+        Picker(model.t("Automatic continuation on quota", "Автопродолжение при лимите"), selection: Binding(
+            get: { project.backupProfileID }, set: { id in
+                var updated = project
+                updated.backupProfileID = id
+                update(updated)
+            }
+        )) {
+            Text(model.t("Off", "Выключено")).tag(nil as UUID?)
+            ForEach(model.visibleProfiles.filter { $0.kind != .organization && $0.id != project.profileID }) { profile in
+                Text(profile.name).tag(Optional(profile.id))
+            }
+        }
+        .help(model.t("Use this account when a built-in chat or a Codex CLI session started through Switchboard reaches its quota.",
+                      "Этот аккаунт продолжит задачу при исчерпании квоты во встроенном чате или в Codex CLI, запущенном через Switchboard."))
+        .accessibilityIdentifier("automatic-backup-profile")
     }
 
     private func chatPanel(_ project: Project) -> some View {
@@ -158,6 +184,7 @@ struct Projects: View {
                         model.chat = nil
                         demoAnswer = ""
                         previousChoice = nil
+                        inspectingHistory = false
                     }
                 }
             }
@@ -177,6 +204,7 @@ struct Projects: View {
                 }
                 ForEach(chat.approvals) { request in approvals(request) }
             }
+            if model.demo == nil { continuationControls(project) }
             if let text = model.chat?.text.nilIfEmpty ?? demoAnswer.nilIfEmpty {
                 ScrollView {
                     Text(text).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
@@ -220,6 +248,82 @@ struct Projects: View {
         }.padding(13).panel()
     }
 
+    @ViewBuilder private func continuationControls(_ project: Project) -> some View {
+        if let next = model.chat?.continuationID {
+            Button(model.t("Open continued chat", "Открыть продолжение")) { selectJob(next) }
+                .disabled(sending)
+        } else if let source = model.chat?.job ?? latestJob(in: project), source.canContinueOnAnotherProfile {
+            if let automatic = source.automaticContinuation, automatic.failure == nil {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(model.t("Continuing automatically…", "Автоматическое продолжение…"))
+                }
+                .accessibilityIdentifier("automatic-continuation")
+            } else {
+                if let failure = source.automaticContinuation?.failure {
+                    Text(model.t("Automatic continuation stopped", "Автопродолжение остановлено") + " · " + model.failure(failure))
+                        .font(.caption).foregroundStyle(Theme.warning)
+                }
+                let candidates = model.visibleProfiles.filter {
+                    $0.id != source.profileID && $0.eligibleForWork && $0.kind != .organization &&
+                        (project.profileID == nil || project.profileID == $0.id || project.backupProfileID == $0.id)
+                }
+                HStack {
+                    if model.chat == nil {
+                        if let profile = model.workspace.profiles.first(where: { $0.id == source.profileID }) {
+                            Text(profile.name).lineLimit(1)
+                        }
+                        Text(phase(source.phase)).foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                    }
+                    Menu(model.t("Continue on another account", "Продолжить на другом аккаунте")) {
+                        ForEach(candidates) { profile in
+                            Button([profile.name, profile.workspace].compactMap { $0 }.joined(separator: " · ")) {
+                                continueTask(source, on: profile)
+                            }
+                        }
+                    }
+                    .fixedSize()
+                    .disabled(candidates.isEmpty || sending)
+                    .help(model.t("Choose a connected account allowed by the project binding.",
+                                  "Выберите подключённый аккаунт, доступный по привязке проекта."))
+                    .accessibilityIdentifier("continue-on-another-account")
+                }.controlSize(.small)
+            }
+        }
+    }
+
+    private func latestJob(in project: Project) -> Job? {
+        guard model.jobID == nil else { return nil }
+        return model.workspace.jobs.first { $0.projectID == project.id }
+    }
+
+    private func continueTask(_ job: Job, on profile: Profile) {
+        guard !sending else { return }
+        let selected = model.jobID
+        sending = true
+        model.perform(profile: profile) {
+            defer { sending = false }
+            let state = try await model.call(.chatContinue, ["id": model.id(job.id), "profile": model.id(profile.id)],
+                                             timeout: 120).decoded(ChatState.self)
+            guard project?.id == job.projectID, model.jobID == selected else { return }
+            model.chat = state
+            model.jobID = state.job.id
+            previousChoice = state.job.id
+            inspectingHistory = false
+            pickedModel = ""
+            draft = ""
+        }
+    }
+
+    private func selectJob(_ id: UUID) {
+        inspectingHistory = true
+        previousChoice = id
+        model.jobID = id
+        model.chat = nil
+        read(id)
+    }
+
     private func history(_ project: Project) -> some View {
         let jobs = model.workspace.jobs.filter { $0.projectID == project.id }
         return VStack(alignment: .leading, spacing: 8) {
@@ -233,11 +337,7 @@ struct Projects: View {
                 Text(model.t("Job history is empty.", "История задач пуста.")).font(.caption).foregroundStyle(.secondary)
             }
             ForEach(Array(jobs.prefix(12))) { job in
-                Button {
-                    previousChoice = job.id
-                    model.jobID = job.id
-                    read(job.id)
-                } label: {
+                Button { selectJob(job.id) } label: {
                     HStack {
                         Text(threads.first { $0.id == job.threadID }?.title ?? model.workspace.profiles.first { $0.id == job.profileID }?.name ?? "Codex")
                             .lineLimit(1)
@@ -287,8 +387,18 @@ struct Projects: View {
             do {
                 let state = try await model.call(.chatState, ["id": model.id(id)], timeout: 5).decoded(ChatState.self)
                 guard model.jobID == id else { return }
+                if !inspectingHistory, state.job.automaticContinuation != nil, let next = state.continuationID {
+                    let continued = try await model.call(.chatState, ["id": model.id(next)], timeout: 5).decoded(ChatState.self)
+                    guard model.jobID == id, !inspectingHistory else { return }
+                    model.chat = continued
+                    model.jobID = next
+                    previousChoice = next
+                    pickedModel = ""
+                    return
+                }
                 model.chat = state
-                if !state.job.phase.holdsProject { await model.refresh(); return }
+                let automaticPending = state.job.automaticContinuation.map { $0.failure == nil } == true && state.continuationID == nil
+                if !state.job.phase.holdsProject && !automaticPending { await model.refresh(); return }
                 try await Task.sleep(for: .milliseconds(350))
             } catch { if !Task.isCancelled { model.show(error) }; return }
         }
@@ -311,6 +421,7 @@ struct Projects: View {
             model.chat = state
             model.jobID = state.job.id
             previousChoice = state.job.id
+            inspectingHistory = false
             draft = ""
         }
     }
@@ -318,9 +429,11 @@ struct Projects: View {
     private func read(_ id: UUID) {
         model.perform {
             let initial = try await model.call(.chatState, ["id": model.id(id)]).decoded(ChatState.self)
+            guard model.jobID == id else { return }
             model.chat = initial
             if !initial.job.phase.holdsProject, initial.job.threadID != nil {
-                model.chat = try await model.call(.chatInspect, ["id": model.id(id)]).decoded(ChatState.self)
+                let inspected = try await model.call(.chatInspect, ["id": model.id(id)]).decoded(ChatState.self)
+                if model.jobID == id { model.chat = inspected }
             }
         }
     }

@@ -340,31 +340,145 @@ struct Run: AsyncParsableCommand {
                 let working = project != nil ? spec.project?.path ?? cwd : cwd
                 let account = try FileLease(paths.activityLock(spec.profile.id), shared: true)
                 let directory = try paths.cliProjectLease(cwd: working, project: spec.project)
-                let view = try await client.cli(.overview, options: options).decoded(WorkspaceView.self)
-                guard let current = view.profiles.first(where: { $0.id == spec.profile.id }),
-                      current.scope == spec.profile.scope, current.eligibleForWork,
-                      current.multiWorkspaceHome != true else { throw Failure.conflict }
+                _ = try await verify(spec, using: client, options: options)
                 return Prepared(spec: spec, directory: working, account: account, workspace: directory)
             }
             let extra = arguments.first == "--" ? Array(arguments.dropFirst()) : arguments
-            let argv = try prepared.spec.runtime.checkedArguments(extra)
             guard chdir(prepared.directory) == 0 else { throw Failure.notFound }
-            let profile = prepared.spec.profile
-            let label = [profile.name, profile.workspace, profile.kind.rawValue].compactMap { $0 }.joined(separator: " · ")
-            diagnostic("Codex Switchboard • " + label)
-            var environment = prepared.spec.runtime.environment
-            environment["CODEX_SWITCHBOARD_PROFILE"] = profile.id.uuidString
-            let status = try withExtendedLifetime((prepared.account, prepared.workspace)) {
-                try TerminalProcess.run(prepared.spec.runtime.binary.path, arguments: argv, environment: environment)
+            let status: Int32
+            if TerminalProcess.isInteractive, let project = prepared.spec.project, let backup = project.backupProfileID,
+               prepared.spec.profile.id != backup, let flags = Self.continuationFlags(extra) {
+                status = try await runWithBackup(prepared, extra: extra, flags: flags, project: project,
+                                                 backup: backup, paths: paths, options: options)
+            } else {
+                status = try withExtendedLifetime((prepared.account, prepared.workspace)) {
+                    try prepared.spec.launch(extra).status
+                }
             }
             if status != 0 { throw ExitCode(status) }
         }
+    }
+
+    private func runWithBackup(_ original: Prepared, extra: [String], flags: [String], project: Project,
+                               backup: UUID, paths: WorkspacePaths, options: OutputOptions) async throws -> Int32 {
+        defer { withExtendedLifetime((original.account, original.workspace)) {} }
+        let rollout = CLIRollout(home: original.spec.runtime.home, cwd: original.directory)
+        let specifiedLocalServer = extra.prefix { $0 != "--" }.contains("--no-daemon")
+        let initialFlags = specifiedLocalServer ? [] : original.spec.localServerFlags
+        let first = try original.spec.launch(initialFlags + extra, quotaCheck: rollout.quotaReached)
+        guard first.quotaReached else { return first.status }
+
+        let destination: PreparedSpec
+        let activity: FileLease
+        let prompt: String
+        do {
+            let gitStatus = try? await Command.capture("/usr/bin/git", ["--no-optional-locks", "-c", "core.fsmonitor=false",
+                                                                       "status", "--short", "--branch", "--", "."],
+                                                       cwd: URL(fileURLWithPath: original.directory), timeout: 5)
+            let context = try rollout.continuation(gitStatus: gitStatus)
+            prompt = context.prompt
+            let request = ["id": idField(backup), "project": idField(project.id),
+                           "continuingFrom": idField(original.spec.profile.id), "cwd": JSON.string(original.directory),
+                           "history": JSON.array(context.messages)]
+            (destination, activity) = try await withConnection { client in
+                let spec = try await client.cli(.prepareCLI, request, options: options).decoded(PreparedSpec.self)
+                guard spec.profile.id == backup else { throw Failure.conflict }
+                let lease = try FileLease(paths.activityLock(backup), shared: true)
+                let view = try await verify(spec, using: client, options: options)
+                guard let current = view.projects.first(where: { $0.id == project.id }),
+                      current.path == project.path, current.backupProfileID == backup,
+                      SecureFiles.canonicalPath(original.directory) == original.directory else { throw Failure.conflict }
+                return (spec, lease)
+            }
+        } catch {
+            let failure = error as? Failure ?? .unavailable
+            diagnostic("Codex Switchboard • Automatic continuation stopped. " + (failure.errorDescription ?? failure.rawValue))
+            guard TerminalProcess.isInteractive, let id = rollout.sessionID else { throw error }
+            return try original.spec.launch(["resume"] + original.spec.localServerFlags + flags + [id.uuidString.lowercased()]).status
+        }
+
+        guard TerminalProcess.isInteractive else { throw Failure.cancelled }
+        original.account.relinquish()
+        diagnostic("Codex Switchboard • Usage limit reached. Continuing this task on " + destination.profile.name + ".")
+        let next = if let thread = destination.continuationThreadID {
+            ["resume"] + destination.localServerFlags + flags + [thread.uuidString.lowercased(), prompt]
+        } else {
+            destination.localServerFlags + flags + ["--", prompt]
+        }
+        return try withExtendedLifetime(activity) {
+            try destination.launch(next).status
+        }
+    }
+
+    private func verify(_ spec: PreparedSpec, using client: Connection, options: OutputOptions) async throws -> WorkspaceView {
+        let view = try await client.cli(.overview, options: options).decoded(WorkspaceView.self)
+        guard let current = view.profiles.first(where: { $0.id == spec.profile.id }),
+              current.scope == spec.profile.scope, current.eligibleForWork,
+              current.multiWorkspaceHome != true else { throw Failure.conflict }
+        return view
+    }
+
+    private static func continuationFlags(_ arguments: [String]) -> [String]? {
+        let standalone = ["--no-alt-screen", "--search", "--approve-for-me",
+                          "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"]
+        let valued = ["--model", "-m", "--sandbox", "-s", "--ask-for-approval", "-a", "--add-dir"]
+        let commands = ["agents", "exec", "e", "review", "login", "logout", "mcp", "plugin", "app-server",
+                        "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "apply",
+                        "a", "queue", "archive", "delete", "migrate-rollouts", "migrate-nfs-db", "unarchive",
+                        "cloud", "exec-server", "features", "help"]
+        var rest = arguments[...]
+        let resuming = rest.first == "resume" || rest.first == "fork"
+        if resuming { rest = rest.dropFirst() }
+        if let first = rest.first, commands.contains(first) { return nil }
+        var flags: [String] = []
+        var positionals = 0
+        while let argument = rest.popFirst() {
+            if argument == "--" { positionals += rest.count; break }
+            let option = argument.split(separator: "=", maxSplits: 1).first.map(String.init) ?? argument
+            if argument == "--no-daemon" {
+                continue
+            } else if standalone.contains(argument) {
+                flags.append(argument)
+            } else if valued.contains(option) {
+                flags.append(argument)
+                if option == argument {
+                    guard let value = rest.popFirst() else { return nil }
+                    flags.append(value)
+                }
+            } else if resuming, ["--last", "--all", "--include-non-interactive"].contains(argument) {
+                continue
+            } else if argument.hasPrefix("-") {
+                return nil
+            } else {
+                positionals += 1
+            }
+        }
+        return positionals <= (resuming ? 2 : 1) ? flags : nil
     }
 
     struct PreparedSpec: Decodable, Sendable {
         let runtime: RuntimeSpec
         let profile: Profile
         let project: Project?
+        let continuationThreadID: UUID?
+
+        var localServerFlags: [String] {
+            // Pinned Codex uses a daemon by default when available. Run the
+            // embedded App Server so the terminal child owns the observed file.
+            guard let version = runtime.binary.version.split(separator: " ").last else { return [] }
+            let numbers = version.split(separator: ".").prefix(2).compactMap { Int($0) }
+            guard numbers.count == 2, numbers[0] > 0 || numbers[1] >= 174 else { return [] }
+            return ["--no-daemon"]
+        }
+
+        func launch(_ extra: [String], quotaCheck: ((pid_t) -> Bool)? = nil) throws -> TerminalProcess.Outcome {
+            let argv = try runtime.checkedArguments(extra)
+            let label = [profile.name, profile.workspace, profile.kind.rawValue].compactMap { $0 }.joined(separator: " · ")
+            diagnostic("Codex Switchboard • " + label)
+            var environment = runtime.environment
+            environment["CODEX_SWITCHBOARD_PROFILE"] = profile.id.uuidString
+            return try TerminalProcess.run(runtime.binary.path, arguments: argv, environment: environment, quotaCheck: quotaCheck)
+        }
     }
 
     struct Prepared: Sendable {

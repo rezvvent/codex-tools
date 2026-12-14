@@ -87,6 +87,7 @@ package actor Owner {
         await sessions.connect(changed: { [weak self] profile in await self?.announceSwitch(profile) },
                                quotaNeeded: { [weak self] id in _ = try? await self?.quotas.refresh(id) })
         guard mode != .foregroundCLI else { return }
+        await sessions.recoverAutomaticContinuations()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let reachable = path.status == .satisfied
             Task { await self?.networkChanged(reachable) }
@@ -291,7 +292,9 @@ package actor Owner {
         case .previous: return try JSON.encode(await sessions.previous(target: target(), project: optionalID("project")))
         case .prepareCLI:
             return try JSON.encode(await sessions.prepareCLI(profile: optionalID("id"), project: optionalID("project"),
-                                                             cwd: string("cwd"), preflight: values["preflight"].bool == true))
+                                                             cwd: string("cwd"), preflight: values["preflight"].bool == true,
+                                                             continuingFrom: optionalID("continuingFrom"),
+                                                             history: values["history"].array ?? []))
         case .quota:
             let profile = try store.profile(id())
             if values["cached"].bool == true { return try JSON.encode(store.lastSnapshot(for: profile)) }
@@ -317,6 +320,7 @@ package actor Owner {
         case .chatStart:
             return try JSON.encode(await sessions.start(project: id("project"), profile: optionalID("profile"),
                                                        resume: optionalID("job"), text: string("text"), model: values["model"].string))
+        case .chatContinue: return try JSON.encode(await sessions.continueTask(id(), on: id("profile")))
         case .chatState: return try JSON.encode(await sessions.chat(id()))
         case .chatInspect: return try JSON.encode(await sessions.inspect(id()))
         case .chatReview: return try JSON.encode(await sessions.acknowledge(id()))

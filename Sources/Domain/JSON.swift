@@ -112,7 +112,7 @@ package enum Failure: String, Error, Codable, Sendable, LocalizedError {
         case .integrity: "The workspace storage or runtime isolation could not be verified."
         case .busy: "Another operation is using this profile or project."
         case .unsafeResume: "Inspect the chat and project changes before starting another turn."
-        case .quotaBlocked: "Wait for the original profile’s quota recovery to be confirmed."
+        case .quotaBlocked: "The profile has reached its usage limit."
         case .cancelled: "The operation was cancelled."
         case .unsupported: "This operation is unavailable in the selected configuration."
         }

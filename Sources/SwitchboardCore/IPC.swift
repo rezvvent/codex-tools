@@ -8,7 +8,7 @@ package enum Operation: String, Codable, Sendable {
     case overview, watchQuotas, status, stop, wake, doctor, settings
     case profileAdd, profileEdit, profileRemove, login, loginStatus, loginConfirm, loginCancel, logout, apiConnect, apiModels, apiRouting
     case workspaces, switchWorkspace, select, previous, prepareCLI, quota, refreshAll, consumeReset, nudge, accountUsage
-    case project, worktree, threads, models, chatStart, chatState, chatInspect, chatReview, chatInterrupt, approve, rulesTest
+    case project, worktree, threads, models, chatStart, chatContinue, chatState, chatInspect, chatReview, chatInterrupt, approve, rulesTest
     case gatewayStart, gatewayStop, gatewayStatus, gatewayProbe, gatewayFreePort, clientAdd, clientUpdate, clientRotate, clientRemove
     case backup, restore, logs, clearLogs, traceStart, traceStop, traceStatus, traceExport
 }

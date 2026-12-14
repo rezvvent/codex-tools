@@ -24,10 +24,6 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "app-server") == 0) {
         return serve_python(argv, argc);
     }
-    if (argc < 3 || strcmp(argv[argc - 2], "--") != 0) {
-        fputs("fixture: arguments changed\n", stderr);
-        return 70;
-    }
     if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO) || !isatty(STDERR_FILENO)) {
         fputs("fixture: stdin, stdout and stderr must share the PTY\n", stderr);
         return 71;
@@ -36,6 +32,15 @@ int main(int argc, char **argv) {
     const char *home = getenv("CODEX_HOME");
     if (!profile || !home || !strstr(home, profile)) return 72;
     if (getenv("OPENAI_API_KEY") || getenv("CHATGPT_AUTH_TOKEN") || getenv("CODEX_SQLITE_HOME")) return 73;
+    char scenario[4096];
+    int length = snprintf(scenario, sizeof(scenario), "%s/fixture-cli.json", home);
+    if (length > 0 && length < (int)sizeof(scenario) && access(scenario, R_OK) == 0) {
+        return serve_python(argv, argc);
+    }
+    if (argc < 3 || strcmp(argv[argc - 2], "--") != 0) {
+        fputs("fixture: arguments changed\n", stderr);
+        return 70;
+    }
     if (strcmp(argv[argc - 1], "fixture-disconnect") == 0) {
         signal(SIGHUP, SIG_IGN);
         char path[4096];

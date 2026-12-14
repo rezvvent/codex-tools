@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Deterministic App Server peer. All accounts and quota signals are synthetic."""
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import signal
 import sys
+import termios
 import time
 import uuid
 
@@ -24,6 +27,7 @@ CONTRACT = {
     "thread/read": ("v2/ThreadReadResponse", {"thread": "object"}),
     "thread/start": ("v2/ThreadStartResponse", {"thread": "object", "cwd": "string"}),
     "thread/resume": ("v2/ThreadResumeResponse", {"thread": "object", "cwd": "string"}),
+    "thread/inject_items": ("v2/ThreadInjectItemsResponse", {}),
     "turn/start": ("v2/TurnStartResponse", {"turn": "object"}),
     "turn/interrupt": ("v2/TurnInterruptResponse", {}),
     "model/list": ("v2/ModelListResponse", {"data": "array"}),
@@ -32,13 +36,16 @@ CONTRACT = {
 
 def schema(directory):
     directory.mkdir(exist_ok=True)
+    contract = CONTRACT.copy()
+    if Path(__file__).with_name("fixture-without-injection").exists():
+        del contract["thread/inject_items"]
     (directory / "ClientRequest.json").write_text(json.dumps({
         "oneOf": [
             {"properties": {"method": {"enum": [name]}}}
-            for name in CONTRACT
+            for name in contract
         ]
     }))
-    for path, fields in CONTRACT.values():
+    for path, fields in contract.values():
         output = directory / (path + ".json")
         output.parent.mkdir(exist_ok=True)
         output.write_text(json.dumps({
@@ -173,33 +180,169 @@ def serve():
         elif method == "account/sendAddCreditsNudgeEmail":
             result = {"status": "already_sent"}
         elif method in {"thread/start", "thread/resume"}:
-            thread = params.get("threadId", "thread-" + str(uuid.uuid4()))
+            thread = params.get("threadId", str(uuid.uuid4()))
             threads[thread] = params["cwd"]
             result = {"thread": {"id": thread}, "cwd": params["cwd"], "model": "fixture-model",
                       "approvalPolicy": "on-request", "sandbox": {"type": "workspaceWrite"}}
+        elif method == "thread/inject_items":
+            thread = params["threadId"]
+            (home / "fixture-cli-injected.json").write_text(json.dumps({
+                "thread": thread, "cwd": threads[thread], "items": params["items"],
+            }))
         elif method == "thread/list":
             result = {"data": [{"id": item, "preview": "fixture"} for item in threads]}
         elif method == "thread/read":
             thread = params["threadId"]
-            result = {"thread": {"id": thread, "cwd": threads.get(thread), "turns": []}}
+            legacy = data_at(home / "fixture-legacy-thread.json", {})
+            result = {"thread": legacy if legacy.get("id") == thread else {
+                "id": thread, "cwd": threads.get(thread), "turns": []
+            }}
         elif method == "turn/start":
             thread = params["threadId"]
             turn = "turn-" + str(uuid.uuid4())
             result = {"turn": {"id": turn, "status": "inProgress"}}
+            if config.get("captureTurn"):
+                (home / "fixture-turn-input.json").write_text(json.dumps(params["input"]))
             notify("turn/started", {"threadId": thread, "turn": result["turn"]})
-            approval = "approve-" + turn
-            pending[approval] = (thread, turn)
-            send({"id": approval, "method": "item/commandExecution/requestApproval",
-                  "params": {"threadId": thread, "turnId": turn, "command": "echo fixture"}})
+            if config.get("exhaustOnTurn"):
+                notify("item/completed", {"threadId": thread, "turnId": turn, "item": {
+                    "type": "commandExecution", "command": "swift test --filter Checkout", "exitCode": 0
+                }})
+                notify("item/completed", {"threadId": thread, "turnId": turn, "item": {
+                    "type": "fileChange", "status": "completed", "changes": [{"path": "Checkout.swift"}]
+                }})
+                notify("item/completed", {"threadId": thread, "turnId": turn, "item": {
+                    "type": "agentMessage", "text": "The checkout API keeps its current error fields."
+                }})
+                notify("turn/plan/updated", {"threadId": thread, "turnId": turn, "plan": [
+                    {"step": "Verify checkout", "status": "completed"},
+                    {"step": "Add the refund test", "status": "pending"}
+                ]})
+                notify("turn/completed", {"threadId": thread, "turn": {
+                    "id": turn, "status": "failed", "error": {"codexErrorInfo": "usageLimitExceeded"}
+                }})
+            else:
+                approval = "approve-" + turn
+                pending[approval] = (thread, turn)
+                send({"id": approval, "method": "item/commandExecution/requestApproval",
+                      "params": {"threadId": thread, "turnId": turn, "command": "echo fixture"}})
         elif method == "turn/interrupt":
             notify("turn/completed", {"threadId": params["threadId"],
                                       "turn": {"id": params["turnId"], "status": "interrupted"}})
         send({"id": identifier, "result": result})
 
 
+def rollout_line(kind, payload, date=None):
+    timestamp = (date or datetime.now(timezone.utc)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return json.dumps({"timestamp": timestamp, "type": kind, "payload": payload}) + "\n"
+
+
+def interactive_cli():
+    home = Path(os.environ["CODEX_HOME"]).resolve()
+    scenario = data_at(home / "fixture-cli.json", {})
+    mode, thread, paginated = scenario["mode"], scenario["thread"], scenario["paginated"]
+    tty = os.ttyname(sys.stdin.fileno())
+    settings = termios.tcgetattr(sys.stdin.fileno())
+    canonical_echo = termios.ECHO | termios.ICANON
+    cwd = str(Path.cwd().resolve())
+    profile = os.environ["CODEX_SWITCHBOARD_PROFILE"]
+    if mode == "reserve":
+        args = sys.argv[1:]
+        resumed = None
+        if "resume" in args:
+            position = args.index("resume") + 1
+            resumed = next((arg for arg in args[position:] if looks_like_uuid(arg)), None)
+        (home / "fixture-cli-continued.json").write_text(json.dumps({
+            "profile": profile, "cwd": cwd, "tty": tty, "terminal_mode": settings[3] & canonical_echo,
+            "thread": resumed, "prompt": args[-1],
+        }))
+        sys.exit(42)
+
+    now = datetime.now()
+    directory = (home / "sessions" / now.strftime("%Y/%m/%d"))
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    rollout = directory / f"rollout-{now.strftime('%Y-%m-%dT%H-%M-%S')}-{thread}.jsonl"
+    (home / "fixture-cli-started.json").write_text(json.dumps({
+        "profile": profile, "cwd": cwd, "tty": tty, "terminal_mode": settings[3] & canonical_echo,
+    }))
+    if mode == "quota":
+        settings[3] &= ~canonical_echo
+        termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, settings)
+    with rollout.open("x", encoding="utf-8") as file:
+        file.write(rollout_line("session_meta", {
+            "id": thread, "cwd": cwd, "source": "cli", "originator": "codex_cli_rs",
+            "cli_version": "0.174.0", "model_provider": "openai",
+            "thread_source": "user", "history_mode": "paginated" if paginated else "legacy",
+        }))
+        quota_error = {"message": "Synthetic provider limit", "codex_error_info": "usage_limit_exceeded"}
+        if mode == "stale":
+            file.write(rollout_line("event_msg", {
+                "type": "task_complete", "turn_id": "previous-turn", "error": quota_error,
+            }, datetime(2025, 1, 1, tzinfo=timezone.utc)))
+            file.flush()
+            time.sleep(0.7)
+        file.write(rollout_line("event_msg", {"type": "task_started", "turn_id": "fixture-turn"}))
+        write_cli_progress(file, paginated)
+        file.flush()
+        time.sleep(0.7)
+        outcome = {"type": "task_complete", "turn_id": "fixture-turn"}
+        if mode == "quota":
+            outcome["error"] = quota_error
+        elif mode == "unrelated":
+            outcome["error"] = {"message": "The example text says usage_limit_exceeded", "codex_error_info": "other"}
+            print("Example output: usage_limit_exceeded", flush=True)
+        file.write(rollout_line("event_msg", outcome))
+        file.flush()
+        if mode != "quota":
+            time.sleep(0.7)
+            sys.exit(41)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(37))
+        signal.signal(signal.SIGINT, lambda *_: sys.exit(37))
+        signal.alarm(20)
+        while True:
+            signal.pause()
+
+
+def write_cli_progress(file, paginated):
+    task = "Finish the CLI refund tests."
+    finding = "Checkout passes. Refund assertions remain."
+    changes = {"status": "completed", "changes": {"RefundTests.swift": {}}}
+    command = {"command": ["swift", "test"], "exit_code": 0}
+    plan = {"plan": [{"step": "Add the refund assertions", "status": "pending"}]}
+    if paginated:
+        for item, payload in [
+            ("UserMessage", {"content": [{"type": "text", "text": task}]}),
+            ("AgentMessage", {"content": [{"type": "text", "text": finding}]}),
+            ("FileChange", changes),
+            ("CommandExecution", command),
+        ]:
+            file.write(rollout_line("event_msg", {
+                "type": "item_completed", "turn_id": "fixture-turn", "item": {"type": item, **payload},
+            }))
+        file.write(rollout_line("response_item", {
+            "type": "function_call", "name": "update_plan", "arguments": json.dumps(plan),
+        }))
+    else:
+        for event, payload in [
+            ("user_message", {"message": task}), ("agent_message", {"message": finding}),
+            ("patch_apply_end", changes), ("exec_command_end", command), ("plan_update", plan),
+        ]:
+            file.write(rollout_line("event_msg", {"type": event, **payload}))
+
+
+def looks_like_uuid(value):
+    try:
+        uuid.UUID(value)
+        return True
+    except ValueError:
+        return False
+
+
 if "--version" in sys.argv:
     print("codex-cli 0.174.0")
 elif "generate-json-schema" in sys.argv:
     schema(Path(sys.argv[sys.argv.index("--out") + 1]))
+elif "app-server" not in sys.argv:
+    interactive_cli()
 else:
     serve()

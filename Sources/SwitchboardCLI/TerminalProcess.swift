@@ -2,7 +2,15 @@ import Darwin
 import Domain
 
 enum TerminalProcess {
-    static func run(_ path: String, arguments: [String], environment: [String: String]) throws -> Int32 {
+    struct Outcome {
+        let status: Int32
+        let quotaReached: Bool
+    }
+
+    static var isInteractive: Bool { isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1 }
+
+    static func run(_ path: String, arguments: [String], environment: [String: String],
+                    quotaCheck: ((pid_t) -> Bool)? = nil) throws -> Outcome {
         guard !arguments.contains(where: { $0.utf8.contains(0) }) else { throw Failure.invalidInput }
         let queue = kqueue()
         guard queue >= 0 else { throw Failure.transport }
@@ -13,6 +21,8 @@ enum TerminalProcess {
             try watch(queue, id: UInt(number), filter: EVFILT_SIGNAL)
         }
         let interactive = isatty(STDIN_FILENO) == 1
+        var terminal = termios()
+        let monitor = quotaCheck != nil && tcgetattr(STDIN_FILENO, &terminal) == 0 ? quotaCheck : nil
         if interactive {
             try watch(queue, id: UInt(STDIN_FILENO), filter: EVFILT_VNODE, events: UInt32(NOTE_REVOKE))
         }
@@ -22,12 +32,14 @@ enum TerminalProcess {
         }
 
         let pid = try spawn(path, arguments: arguments, environment: environment, signals: signals)
+        var quotaReached = false
         do {
             // A fast command can exit before the process filter is registered.
             var change = kevent(ident: UInt(pid), filter: Int16(EVFILT_PROC), flags: UInt16(EV_ADD),
                                 fflags: UInt32(NOTE_EXIT), data: 0, udata: nil)
             if kevent(queue, &change, 1, nil, 0, nil) == 0 {
-                try waitForExit(queue, pid: pid, terminalRevoked: interactive && isatty(STDIN_FILENO) != 1)
+                quotaReached = try waitForExit(queue, pid: pid, terminalRevoked: interactive && isatty(STDIN_FILENO) != 1,
+                                               quotaCheck: monitor)
             } else if errno != ESRCH {
                 throw Failure.transport
             }
@@ -36,7 +48,14 @@ enum TerminalProcess {
             _ = try? reap(pid)
             throw error
         }
-        return try reap(pid)
+        let status = try reap(pid)
+        if quotaReached, isInteractive {
+            // SIGTERM may end the TUI before it restores raw mode and leaves the alternate screen.
+            _ = tcsetattr(STDIN_FILENO, TCSANOW, &terminal)
+            let restore = "\u{1b}[?1049l\u{1b}[?2004l\u{1b}[?1004l\u{1b}[<u\u{1b}[?25h\u{1b}[0m"
+            _ = restore.utf8CString.withUnsafeBufferPointer { write(STDOUT_FILENO, $0.baseAddress, $0.count - 1) }
+        }
+        return Outcome(status: status, quotaReached: quotaReached && isInteractive)
     }
 
     private static func spawn(_ path: String, arguments: [String], environment: [String: String],
@@ -70,9 +89,11 @@ enum TerminalProcess {
         guard kevent(queue, &change, 1, nil, 0, nil) == 0 else { throw Failure.transport }
     }
 
-    private static func waitForExit(_ queue: Int32, pid: pid_t, terminalRevoked: Bool) throws {
+    private static func waitForExit(_ queue: Int32, pid: pid_t, terminalRevoked: Bool,
+                                    quotaCheck: ((pid_t) -> Bool)?) throws -> Bool {
         let clock = ContinuousClock()
         var shutdown: ContinuousClock.Instant?
+        var quotaReached = false
         if terminalRevoked {
             kill(pid, SIGHUP)
             shutdown = clock.now.advanced(by: .seconds(2))
@@ -84,23 +105,34 @@ enum TerminalProcess {
                 let remaining = clock.now.duration(to: shutdown)
                 if remaining <= .zero {
                     kill(pid, SIGKILL)
-                    return
+                    return quotaReached
                 }
                 let parts = remaining.components
                 var timeout = timespec(tv_sec: Int(parts.seconds), tv_nsec: Int(parts.attoseconds / 1_000_000_000))
                 count = kevent(queue, nil, 0, &event, 1, &timeout)
+            } else if quotaCheck != nil {
+                var interval = timespec(tv_sec: 0, tv_nsec: 300_000_000)
+                count = kevent(queue, nil, 0, &event, 1, &interval)
             } else {
                 count = kevent(queue, nil, 0, &event, 1, nil)
             }
             if count == 0 {
-                kill(pid, SIGKILL)
-                return
+                if shutdown != nil {
+                    kill(pid, SIGKILL)
+                    return quotaReached
+                }
+                if quotaCheck?(pid) == true, kill(pid, SIGTERM) == 0 {
+                    quotaReached = true
+                    shutdown = clock.now.advanced(by: .seconds(2))
+                }
+                continue
             }
             if count < 0 {
                 if errno == EINTR { continue }
                 throw Failure.transport
             }
-            if event.filter == EVFILT_PROC { return }
+            if event.filter == EVFILT_PROC { return quotaReached }
+            if event.filter != EVFILT_SIGNAL || Int32(event.ident) != SIGINT { quotaReached = false }
             if shutdown == nil {
                 let number = event.filter == EVFILT_SIGNAL ? Int32(event.ident) : SIGHUP
                 kill(pid, number)

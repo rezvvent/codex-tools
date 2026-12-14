@@ -63,7 +63,7 @@ codex
 codex exec "Summarize this repository"
 ```
 
-Open sessions keep their original account. An explicit project binding takes precedence over the CLI default. **Remove zsh integration** removes the managed hook. For a one-off invocation through your original installation, use `command codex`. In other shells, invoke `codex-switchboard run` directly.
+An explicit project binding takes precedence over the CLI default. **Remove zsh integration** removes the managed hook. For a one-off invocation through your original installation, use `command codex`. In other shells, invoke `codex-switchboard run` directly.
 
 ## How quota updates work
 
@@ -73,6 +73,14 @@ Open sessions keep their original account. An explicit project binding takes pre
 - **Local controls.** Use **Refresh** for an immediate check. In **Settings → Background and notifications**, configure monitoring, warning thresholds, quiet hours, and optional launch at login.
 
 A change made by a separate Codex process appears when Codex reports the updated quota or the next check reads it. Switchboard retains the last reading across temporary connection failures.
+
+## Continue an interrupted project task
+
+In **Projects**, choose a reserve account under **Automatic continuation on quota**. To work in Codex CLI, choose **Open in… → CLI** for that folder or use `codex-switchboard run` from the folder. The optional zsh integration also routes `codex` through Switchboard. When Codex CLI records a usage limit for that session, Switchboard opens a new interactive session on the reserve in the same terminal and directory. It restores saved conversation messages and passes along the task, recent findings, plan, command results, and Git status. The original conversation stays in the source account's history. Start the session through Switchboard to enable the automatic handoff.
+
+The same reserve also continues **Built-in Codex** tasks in a new chat when the provider reports a usage limit.
+
+For a manual transfer, open an interrupted task and choose **Continue on another account**. An explicit project binding applies to new chats. Choosing a reserve account also authorizes it to continue tasks in that folder.
 
 ## Command-line reference
 

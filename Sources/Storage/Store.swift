@@ -74,9 +74,10 @@ package struct Store: Sendable {
     }
 
     static func projects(in db: Database) throws -> [Project] {
-        try Row.fetchAll(db, sql: "SELECT profile_id, payload FROM project_bindings ORDER BY path").map { row in
+        try Row.fetchAll(db, sql: "SELECT profile_id, backup_profile_id, payload FROM project_bindings ORDER BY path").map { row in
             var value = try decode(Project.self, row["payload"])
             value.profileID = (row["profile_id"] as String?).flatMap(UUID.init(uuidString:))
+            value.backupProfileID = (row["backup_profile_id"] as String?).flatMap(UUID.init(uuidString:))
             return value
         }
     }
@@ -94,10 +95,12 @@ package struct Store: Sendable {
         let existing = try String.fetchOne(db, sql: "SELECT id FROM project_bindings WHERE path = ?", arguments: [value.path])
         guard existing == nil || existing == value.id.uuidString else { throw Failure.conflict }
         try db.execute(sql: """
-            INSERT INTO project_bindings(id, path, profile_id, payload) VALUES (?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET profile_id = excluded.profile_id, payload = excluded.payload
+            INSERT INTO project_bindings(id, path, profile_id, backup_profile_id, payload) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET profile_id = excluded.profile_id,
+                backup_profile_id = excluded.backup_profile_id, payload = excluded.payload
             WHERE project_bindings.path = excluded.path
-            """, arguments: [value.id.uuidString, value.path, value.profileID?.uuidString, try encode(value)])
+            """, arguments: [value.id.uuidString, value.path, value.profileID?.uuidString,
+                              value.backupProfileID?.uuidString, try encode(value)])
         guard db.changesCount == 1 else { throw Failure.conflict }
     }
 
@@ -255,13 +258,46 @@ package struct Store: Sendable {
         }
     }
 
-    package func admit(_ job: Job, shared: Bool) throws {
+    package func admit(_ job: Job, shared: Bool, progress: TaskProgress? = nil, continuedFrom: UUID? = nil) throws {
         try queue.write { db in
             let active = try Int.fetchOne(db, sql: """
                 SELECT COUNT(*) FROM jobs WHERE project_id = ? AND phase IN ('queued', 'starting', 'running')
                 """, arguments: [job.projectID.uuidString]) ?? 0
             guard shared || active == 0 else { throw Failure.busy }
+            if let continuedFrom {
+                guard progress != nil, try String.fetchOne(db, sql: """
+                    SELECT job_id FROM task_progress WHERE continued_from = ?
+                    """, arguments: [continuedFrom.uuidString]) == nil else { throw Failure.conflict }
+            }
             try Self.write(job, in: db)
+            if let progress {
+                try db.execute(sql: "INSERT INTO task_progress VALUES (?, ?, ?)",
+                               arguments: [job.id.uuidString, continuedFrom?.uuidString, try Self.encode(progress)])
+            }
+        }
+    }
+
+    package func progress(for id: UUID) throws -> TaskProgress? {
+        try queue.read { db in
+            try Data.fetchOne(db, sql: "SELECT payload FROM task_progress WHERE job_id = ?", arguments: [id.uuidString])
+                .map { try Self.decode(TaskProgress.self, $0) }
+        }
+    }
+
+    package func save(_ progress: TaskProgress, for id: UUID) throws {
+        try queue.write { db in
+            try db.execute(sql: "UPDATE task_progress SET payload = ? WHERE job_id = ?",
+                           arguments: [try Self.encode(progress), id.uuidString])
+        }
+    }
+
+    package func continuation(of id: UUID) throws -> Job? {
+        try queue.read { db in
+            let data = try Data.fetchOne(db, sql: """
+                SELECT jobs.payload FROM jobs JOIN task_progress ON jobs.id = task_progress.job_id
+                WHERE task_progress.continued_from = ?
+                """, arguments: [id.uuidString])
+            return try data.map { try Self.decode(Job.self, $0) }
         }
     }
 
@@ -279,6 +315,10 @@ package struct Store: Sendable {
             """, arguments: [value.id.uuidString, value.profileID.uuidString, value.workspace, value.projectID.uuidString,
                               value.threadID, value.turnID, value.phase.rawValue, value.updatedAt.timeIntervalSince1970, try encode(value)])
         guard db.changesCount == 1 else { throw Failure.conflict }
+        if value.turnID == nil, value.phase == .cancelled || value.phase == .interrupted {
+            try db.execute(sql: "UPDATE task_progress SET continued_from = NULL WHERE job_id = ?",
+                           arguments: [value.id.uuidString])
+        }
     }
 
     package func recoverInterruptedJobs() throws {

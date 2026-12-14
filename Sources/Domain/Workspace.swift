@@ -122,6 +122,7 @@ package struct Project: Codable, Equatable, Identifiable, Sendable {
     package var name: String
     package var path: String
     package var profileID: UUID?
+    package var backupProfileID: UUID? = nil
     package var pinned = false
     package var sharedAccess = false
     package var lastOpened: Date? = nil
@@ -141,6 +142,13 @@ package enum JobPhase: String, Codable, Sendable {
     package var mayHaveEffects: Bool { [.starting, .running, .needsReview].contains(self) }
 }
 
+package struct AutomaticContinuation: Codable, Equatable, Sendable {
+    package let profileID: UUID
+    package var failure: Failure? = nil
+
+    package init(profileID: UUID) { self.profileID = profileID }
+}
+
 package struct Job: Codable, Equatable, Identifiable, Sendable {
     package let id: UUID
     package let profileID: UUID
@@ -152,6 +160,7 @@ package struct Job: Codable, Equatable, Identifiable, Sendable {
     package var blockedPool: String? = nil
     package var model: String? = nil
     package var quotaSignal: Bool? = nil
+    package var automaticContinuation: AutomaticContinuation? = nil
     package var updatedAt: Date
     package var reconciledAt: Date? = nil
 
@@ -161,6 +170,10 @@ package struct Job: Codable, Equatable, Identifiable, Sendable {
         self.workspace = workspace
         self.projectID = projectID
         self.updatedAt = now
+    }
+
+    package var canContinueOnAnotherProfile: Bool {
+        phase == .blockedByQuota || phase == .interrupted || (phase == .needsReview && quotaSignal == true)
     }
 
     package func transitioning(to newPhase: JobPhase, now: Date = .now) throws -> Job {

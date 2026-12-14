@@ -87,6 +87,8 @@ private struct Scenario: Encodable {
     var failFirstReset = false
     var resetsAt = Int(Date().timeIntervalSince1970) + 3600
     var quotaNotification = false
+    var exhaustOnTurn = false
+    var captureTurn = false
 }
 
 private func set(_ scenario: Scenario, paths: WorkspacePaths, profile: UUID) throws {
@@ -308,6 +310,246 @@ private func project(_ name: String, paths: WorkspacePaths, owner: Owner) async 
     await owner.close()
 }
 
+@Test func interruptedTaskContinuesOnAnotherProfileAfterReopening() async throws {
+    let paths = try testWorkspace()
+    defer { try? FileManager.default.removeItem(at: paths.root) }
+    let firstOwner = try Owner(paths: paths, mode: .foregroundCLI, testBinary: mockBinary())
+    await firstOwner.start()
+    let origin: Profile
+    let destination: Profile
+    let folder: Project
+    let stopped: Job
+    var destinationScenario = Scenario(scope: "second", email: "second@example.test", workspace: "Second",
+                                       used: 15, captureTurn: true)
+    do {
+        origin = try await invoke(firstOwner, .profileAdd, ["name": .string("First"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        destination = try await invoke(firstOwner, .profileAdd, ["name": .string("Second"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        var originScenario = Scenario(scope: "first", email: "first@example.test", workspace: "First", used: 15)
+        try set(originScenario, paths: paths, profile: origin.id)
+        try set(destinationScenario, paths: paths, profile: destination.id)
+        _ = try await connect(firstOwner, origin)
+        _ = try await connect(firstOwner, destination)
+        _ = try await invoke(firstOwner, .select, fields(origin.id))
+        var shared = try await project("Payments", paths: paths, owner: firstOwner)
+        shared.sharedAccess = true
+        _ = try await firstOwner.execute(Request(.project, JSON.encode(shared)))
+        folder = shared
+        let cwd = URL(fileURLWithPath: folder.path)
+        _ = try await Command.capture("/usr/bin/git", ["init", "--quiet"], cwd: cwd)
+        try Data("work in progress".utf8).write(to: cwd.appendingPathComponent("RefundTests.swift"))
+
+        let started = try await invoke(firstOwner, .chatStart, [
+            "project": .string(folder.id.uuidString), "text": .string("Finish checkout and cover refunds.")
+        ])
+        let previous = try started["job"].decoded(Job.self)
+        let approval = try await eventually {
+            try await invoke(firstOwner, .chatState, fields(previous.id))["approvals"].array?.first?["id"].string
+        }
+        await #expect(throws: Failure.unsafeResume) {
+            _ = try await invoke(firstOwner, .chatContinue, ["id": .string(previous.id.uuidString),
+                                                             "profile": .string(destination.id.uuidString)])
+        }
+        _ = try await invoke(firstOwner, .approve, ["id": .string(approval), "accept": .bool(true)])
+        _ = try await eventually {
+            let job = try await invoke(firstOwner, .chatState, fields(previous.id))["job"].decoded(Job.self)
+            return job.phase == .completed ? job : nil
+        }
+
+        originScenario.exhaustOnTurn = true
+        try set(originScenario, paths: paths, profile: origin.id)
+        let next = try await invoke(firstOwner, .chatStart, [
+            "project": .string(folder.id.uuidString), "job": .string(previous.id.uuidString),
+            "text": .string("Keep the public API unchanged.")
+        ])
+        let nextID = try next["job"].decoded(Job.self).id
+        stopped = try await eventually {
+            let job = try await invoke(firstOwner, .chatState, fields(nextID))["job"].decoded(Job.self)
+            return job.canContinueOnAnotherProfile ? job : nil
+        }
+        #expect(stopped.quotaSignal == true)
+        #expect(stopped.automaticContinuation == nil)
+    } catch { await firstOwner.close(); throw error }
+    await firstOwner.close()
+
+    let owner = try Owner(paths: paths, mode: .foregroundCLI, testBinary: mockBinary())
+    await owner.start()
+    do {
+        _ = try await invoke(owner, .logout, fields(origin.id))
+        let request = ["id": JSON.string(stopped.id.uuidString), "profile": .string(destination.id.uuidString)]
+        do {
+            let lease = try FileLease(paths.projectLock(folder.path), shared: true)
+            defer { withExtendedLifetime(lease) {} }
+            await #expect(throws: Failure.busy) { _ = try await invoke(owner, .chatContinue, request) }
+        }
+
+        destinationScenario.used = 100
+        destinationScenario.blocked = true
+        try set(destinationScenario, paths: paths, profile: destination.id)
+        _ = try await invoke(owner, .quota, fields(destination.id))
+        await #expect(throws: Failure.quotaBlocked) { _ = try await invoke(owner, .chatContinue, request) }
+
+        destinationScenario.used = 15
+        destinationScenario.blocked = false
+        try set(destinationScenario, paths: paths, profile: destination.id)
+        _ = try await invoke(owner, .quota, fields(destination.id))
+        let reply = try await invoke(owner, .chatContinue, request)
+        let continuation = try reply["job"].decoded(Job.self)
+        #expect(continuation.profileID == destination.id)
+        #expect(continuation.workspace == "account:second")
+        #expect(continuation.threadID != stopped.threadID)
+        #expect(reply["cwd"].string == folder.path)
+        let input = try SecureFiles.read(paths.home(destination.id).appendingPathComponent("fixture-turn-input.json"))
+        let prompt = try #require(try Codec.decoder().decode(JSON.self, from: input).array?.first?["text"].string)
+        #expect(prompt.contains("Finish checkout and cover refunds."))
+        #expect(prompt.contains("Keep the public API unchanged."))
+        #expect(prompt.contains("swift test --filter Checkout"))
+        #expect(prompt.contains("Checkout.swift"))
+        #expect(prompt.contains("Add the refund test"))
+        #expect(prompt.contains("?? RefundTests.swift"))
+
+        let duplicate = try await invoke(owner, .chatContinue, request)["job"].decoded(Job.self)
+        #expect(duplicate.id == continuation.id)
+        let source = try await invoke(owner, .chatState, fields(stopped.id))
+        #expect(source["continuationID"].string == continuation.id.uuidString)
+        #expect(try source["job"].decoded(Job.self) == stopped)
+        let workspace = try await invoke(owner, .overview).decoded(WorkspaceView.self)
+        #expect(workspace.targets["embedded"]?.profileID == origin.id)
+    } catch { await owner.close(); throw error }
+    await owner.close()
+}
+
+@Test func taskContinuationRecoversHistoryForJobsWithoutSavedProgress() async throws {
+    let paths = try testWorkspace()
+    defer { try? FileManager.default.removeItem(at: paths.root) }
+    let owner = try Owner(paths: paths, mode: .foregroundCLI, testBinary: mockBinary())
+    await owner.start()
+    do {
+        let a = try await invoke(owner, .profileAdd, ["name": .string("Prior"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        let b = try await invoke(owner, .profileAdd, ["name": .string("Next"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        try set(Scenario(scope: "prior", email: "prior@example.test", workspace: "Prior", used: 15),
+                paths: paths, profile: a.id)
+        try set(Scenario(scope: "next", email: "next@example.test", workspace: "Next", used: 15, captureTurn: true),
+                paths: paths, profile: b.id)
+        let original = try await connect(owner, a)
+        _ = try await connect(owner, b)
+
+        let folder = try await project("Existing project", paths: paths, owner: owner)
+        let thread = "legacy-thread"
+        let history: JSON = .object(["id": .string(thread), "cwd": .string(folder.path), "turns": .array([
+            .object(["status": .string("failed"), "items": .array([
+                .object(["type": .string("userMessage"), "content": .array([
+                    .object(["type": .string("text"), "text": .string("Fix the old checkout task.")])
+                ])]),
+                .object(["type": .string("agentMessage"), "text": .string("Updated the checkout validation.")])
+            ])])
+        ])])
+        try SecureFiles.writeAtomically(Codec.encoder().encode(history),
+                                        to: paths.home(a.id).appendingPathComponent("fixture-legacy-thread.json"))
+        var legacy = Job(profileID: a.id, workspace: try #require(original.scope), projectID: folder.id)
+        legacy.threadID = thread
+        try Store(paths: paths).save(legacy.transitioning(to: .blockedByQuota))
+
+        let result = try await invoke(owner, .chatContinue, ["id": .string(legacy.id.uuidString), "profile": .string(b.id.uuidString)])
+        #expect(result["job"]["profileID"].string == b.id.uuidString)
+        let input = try SecureFiles.read(paths.home(b.id).appendingPathComponent("fixture-turn-input.json"))
+        let prompt = try #require(try Codec.decoder().decode(JSON.self, from: input).array?.first?["text"].string)
+        #expect(prompt.contains("Fix the old checkout task."))
+        #expect(prompt.contains("Updated the checkout validation."))
+    } catch { await owner.close(); throw error }
+    await owner.close()
+}
+
+@Test(arguments: [false, true])
+func configuredBackupAutomaticallyContinuesQuotaBlockedTask(beforeFirstTurn: Bool) async throws {
+    let paths = try testWorkspace()
+    defer { try? FileManager.default.removeItem(at: paths.root) }
+    let owner = try Owner(paths: paths, mode: .foregroundCLI, testBinary: mockBinary())
+    await owner.start()
+    do {
+        let a = try await invoke(owner, .profileAdd, ["name": .string("Primary"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        let b = try await invoke(owner, .profileAdd, ["name": .string("Backup"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        try set(Scenario(scope: "primary", email: "primary@example.test", workspace: "Primary",
+                         used: beforeFirstTurn ? 100 : 15, blocked: beforeFirstTurn, exhaustOnTurn: !beforeFirstTurn),
+                paths: paths, profile: a.id)
+        try set(Scenario(scope: "backup", email: "backup@example.test", workspace: "Backup", used: 15, captureTurn: true),
+                paths: paths, profile: b.id)
+        _ = try await connect(owner, a)
+        _ = try await connect(owner, b)
+
+        var folder = try await project("Automatic checkout", paths: paths, owner: owner)
+        folder.profileID = a.id
+        folder.backupProfileID = b.id
+        _ = try await owner.execute(Request(.project, JSON.encode(folder)))
+        let cwd = URL(fileURLWithPath: folder.path)
+        _ = try await Command.capture("/usr/bin/git", ["init", "--quiet"], cwd: cwd)
+        try Data("work in progress".utf8).write(to: cwd.appendingPathComponent("RefundTests.swift"))
+        let started = try await invoke(owner, .chatStart, [
+            "project": .string(folder.id.uuidString), "text": .string("Finish checkout and cover refunds.")
+        ])
+        let sourceID = try started["job"].decoded(Job.self).id
+        let successorID = try await eventually {
+            try await invoke(owner, .chatState, fields(sourceID))["continuationID"].string
+        }
+        let result = try await invoke(owner, .chatState, ["id": .string(successorID)])
+        let successor = try result["job"].decoded(Job.self)
+        #expect(successor.profileID == b.id)
+        #expect(successor.workspace == "account:backup")
+        #expect(result["cwd"].string == folder.path)
+        let input = try SecureFiles.read(paths.home(b.id).appendingPathComponent("fixture-turn-input.json"))
+        let prompt = try #require(try Codec.decoder().decode(JSON.self, from: input).array?.first?["text"].string)
+        #expect(prompt.contains("Finish checkout and cover refunds."))
+        #expect(prompt.contains("?? RefundTests.swift"))
+        if !beforeFirstTurn {
+            #expect(prompt.contains("The checkout API keeps its current error fields."))
+            #expect(prompt.contains("[pending] Add the refund test"))
+            #expect(prompt.contains("swift test --filter Checkout"))
+        }
+
+        _ = try await invoke(owner, .quota, fields(a.id))
+        let workspace = try await invoke(owner, .overview).decoded(WorkspaceView.self)
+        #expect(workspace.jobs.filter { $0.projectID == folder.id }.count == 2)
+        #expect(workspace.projects.first { $0.id == folder.id }?.profileID == a.id)
+        #expect(workspace.jobs.first { $0.id == sourceID }?.automaticContinuation?.profileID == b.id)
+    } catch { await owner.close(); throw error }
+    await owner.close()
+}
+
+@Test func pendingAutomaticContinuationReopensAndReportsUnavailableQuota() async throws {
+    let paths = try testWorkspace()
+    defer { try? FileManager.default.removeItem(at: paths.root) }
+    let originalOwner = try Owner(paths: paths, mode: .foregroundCLI, testBinary: mockBinary())
+    await originalOwner.start()
+    let sourceID: UUID
+    do {
+        let a = try await invoke(originalOwner, .profileAdd, ["name": .string("Primary"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        let b = try await invoke(originalOwner, .profileAdd, ["name": .string("Backup"), "kind": .string("chatGPT")]).decoded(Profile.self)
+        try set(Scenario(scope: "exhausted", email: "backup@example.test", workspace: "Backup", used: 100,
+                         blocked: true, captureTurn: true), paths: paths, profile: b.id)
+        _ = try await connect(originalOwner, b)
+        var folder = try await project("Recovered task", paths: paths, owner: originalOwner)
+        folder.backupProfileID = b.id
+        _ = try await originalOwner.execute(Request(.project, JSON.encode(folder)))
+
+        var stopped = try Job(profileID: a.id, workspace: "account:primary", projectID: folder.id).transitioning(to: .blockedByQuota)
+        stopped.automaticContinuation = AutomaticContinuation(profileID: b.id)
+        sourceID = stopped.id
+        try Store(paths: paths).admit(stopped, shared: false, progress: TaskProgress(cwd: folder.path, objective: "Finish the prior task."))
+    } catch { await originalOwner.close(); throw error }
+    await originalOwner.close()
+
+    let owner = try Owner(paths: paths, mode: .backgroundCLI, testBinary: mockBinary())
+    await owner.start()
+    do {
+        let failure = try await eventually {
+            try await invoke(owner, .chatState, fields(sourceID))["job"]["automaticContinuation"]["failure"].string
+        }
+        #expect(failure == Failure.quotaBlocked.rawValue)
+        let workspace = try await invoke(owner, .overview).decoded(WorkspaceView.self)
+        #expect(workspace.jobs.count == 1)
+    } catch { await owner.close(); throw error }
+    await owner.close()
+}
+
 private let realBinaryPath = ProcessInfo.processInfo.environment["SWITCHBOARD_TEST_CODEX"] ??
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/codex").path
 
@@ -359,9 +601,7 @@ func realCodexHandshakeSchemaAndTwoEmptyHomes() async throws {
     await second.stop()
 }
 
-@Test func cliRunPreservesPseudoTerminalExitStatusAndProfileEnvironment() async throws {
-    let paths = try testWorkspace()
-    defer { try? FileManager.default.removeItem(at: paths.root) }
+private func nativeCLIFixture(in paths: WorkspacePaths) async throws -> (helper: URL, binary: RuntimeBinary) {
     let testBundle = Bundle.main.bundleURL
     let builtCLI = [
         testBundle.deletingLastPathComponent().appendingPathComponent("codex-switchboard"),
@@ -375,7 +615,13 @@ func realCodexHandshakeSchemaAndTwoEmptyHomes() async throws {
     }
     _ = try await Command.capture("/usr/bin/cc", compilerArguments, timeout: 20)
     try FileManager.default.copyItem(at: fixturePath("mock_codex.py"), to: paths.root.appendingPathComponent("mock_codex.py"))
-    let binary = try await RuntimeDiscovery.locate(explicit: runtimePath)
+    return (cli, try await RuntimeDiscovery.locate(explicit: runtimePath))
+}
+
+@Test func cliRunPreservesPseudoTerminalExitStatusAndProfileEnvironment() async throws {
+    let paths = try testWorkspace()
+    defer { try? FileManager.default.removeItem(at: paths.root) }
+    let (cli, binary) = try await nativeCLIFixture(in: paths)
     let owner = try Owner(paths: paths, mode: .foregroundCLI, testBinary: binary)
     await owner.start()
 
@@ -389,7 +635,7 @@ func realCodexHandshakeSchemaAndTwoEmptyHomes() async throws {
         _ = try await connect(owner, added)
         work = try await project("Terminal directory", paths: paths, owner: owner)
         var settings = try await invoke(owner, .settings).decoded(Settings.self)
-        settings.executable = runtimePath
+        settings.executable = binary.path
         _ = try await invoke(owner, .settings, ["settings": JSON.encode(settings)])
     } catch { await owner.close(); throw error }
     await owner.close()
@@ -456,6 +702,109 @@ func realCodexHandshakeSchemaAndTwoEmptyHomes() async throws {
     _ = try await eventually { child.isRunning ? nil : true }
     #expect(child.terminationStatus == 128 + SIGKILL)
     _ = try FileLease(paths.activityLock(id))
+    _ = try FileLease(paths.projectLock(work.path))
+}
+
+@Test(arguments: ["quota", "quotaLegacy", "unrelated", "stale", "normal"])
+func nativeCLIContinuesOnlyAfterAProviderQuotaError(_ mode: String) async throws {
+    let paths = try testWorkspace()
+    defer { try? FileManager.default.removeItem(at: paths.root) }
+    let (cli, binary) = try await nativeCLIFixture(in: paths)
+    let legacy = mode == "quotaLegacy"
+    let takesOver = legacy || mode == "quota"
+    if legacy {
+        try Data().write(to: paths.root.appendingPathComponent("fixture-without-injection"))
+    }
+    let owner = try Owner(paths: paths, mode: .foregroundCLI, testBinary: binary)
+    await owner.start()
+
+    let work: Project
+    let primary: Profile
+    let reserve: Profile
+    do {
+        primary = try await invoke(owner, .profileAdd, ["name": .string("CLI Primary"), "kind": .string("chatGPT")])
+            .decoded(Profile.self)
+        reserve = try await invoke(owner, .profileAdd, ["name": .string("CLI Reserve"), "kind": .string("chatGPT")])
+            .decoded(Profile.self)
+        let threadID = UUID().uuidString.lowercased()
+        for (profile, role, scenarioMode) in [(primary, "primary", takesOver ? "quota" : mode),
+                                              (reserve, "reserve", "reserve")] {
+            try set(Scenario(scope: role, email: "\(role)@example.test", workspace: role, used: 15),
+                    paths: paths, profile: profile.id)
+            let scenario: JSON = .object(["mode": .string(scenarioMode), "thread": .string(threadID),
+                                          "paginated": .bool(!legacy)])
+            try SecureFiles.writeAtomically(Codec.encoder().encode(scenario),
+                                            to: paths.home(profile.id).appendingPathComponent("fixture-cli.json"))
+            _ = try await connect(owner, profile)
+        }
+
+        var binding = try await project("CLI refund project", paths: paths, owner: owner)
+        binding.profileID = primary.id
+        binding.backupProfileID = reserve.id
+        _ = try await owner.execute(Request(.project, JSON.encode(binding)))
+        work = binding
+        var settings = try await invoke(owner, .settings).decoded(Settings.self)
+        settings.executable = binary.path
+        _ = try await invoke(owner, .settings, ["settings": JSON.encode(settings)])
+    } catch { await owner.close(); throw error }
+    await owner.close()
+
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+    child.arguments = ["-q", "/dev/null", cli.path, "run", "--project", work.id.uuidString]
+    child.environment = RuntimeDiscovery.environment().merging(["SWITCHBOARD_HOME": paths.root.path]) { _, path in path }
+    child.standardInput = FileHandle.nullDevice
+    let combined = Pipe()
+    child.standardOutput = combined
+    child.standardError = combined
+    try child.run()
+    defer { if child.isRunning { child.terminate() } }
+    _ = try await eventually(within: .seconds(15)) { child.isRunning ? nil : true }
+    let output = String(decoding: try combined.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+
+    let primaryHome = try paths.home(primary.id)
+    let reserveHome = try paths.home(reserve.id)
+    let continued = reserveHome.appendingPathComponent("fixture-cli-continued.json")
+    let startedData = try SecureFiles.read(primaryHome.appendingPathComponent("fixture-cli-started.json"))
+    let started = try Codec.decoder().decode(JSON.self, from: startedData)
+    #expect(started["profile"].string == primary.id.uuidString)
+    #expect(started["cwd"].string == work.path)
+    if takesOver {
+        try #require(child.terminationStatus == 42, Comment(rawValue: output))
+        let successor = try Codec.decoder().decode(JSON.self, from: SecureFiles.read(continued))
+        #expect(successor["profile"].string == reserve.id.uuidString)
+        #expect(successor["cwd"].string == work.path)
+        #expect(successor["tty"].string == started["tty"].string)
+        #expect(successor["terminal_mode"].int == started["terminal_mode"].int)
+        let prompt = try #require(successor["prompt"].string)
+        var context = prompt
+        let injection = reserveHome.appendingPathComponent("fixture-cli-injected.json")
+        if legacy {
+            #expect(successor["thread"] == .null)
+            #expect(!FileManager.default.fileExists(atPath: injection.path))
+        } else {
+            let seeded = try Codec.decoder().decode(JSON.self, from: SecureFiles.read(injection))
+            let id = try #require(seeded["thread"].string)
+            #expect(successor["thread"].string?.lowercased() == id.lowercased())
+            #expect(seeded["cwd"].string == work.path)
+            let items = try #require(seeded["items"].array)
+            let messages = items.flatMap { $0["content"].array ?? [] }.compactMap { $0["text"].string }
+            #expect(messages.contains { $0.contains("Finish the CLI refund tests.") })
+            #expect(messages.contains { $0.contains("Checkout passes. Refund assertions remain.") })
+            context += "\n" + messages.joined(separator: "\n")
+        }
+        #expect(context.contains("Finish the CLI refund tests."))
+        #expect(context.contains("Checkout passes. Refund assertions remain."))
+        #expect(context.contains("Add the refund assertions"))
+        #expect(context.contains("RefundTests.swift"))
+        #expect(context.contains("Command (exit 0)\nswift"))
+    } else {
+        #expect(child.terminationStatus == 41, Comment(rawValue: output))
+        #expect(!FileManager.default.fileExists(atPath: continued.path))
+    }
+
+    _ = try FileLease(paths.activityLock(primary.id))
+    _ = try FileLease(paths.activityLock(reserve.id))
     _ = try FileLease(paths.projectLock(work.path))
 }
 

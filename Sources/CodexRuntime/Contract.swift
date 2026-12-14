@@ -26,6 +26,7 @@ package struct Contract: Sendable {
         "accountSession/list": "v2/AccountSessionsResponse", "accountSession/switch": "v2/AccountSessionsSwitchResponse",
         "thread/list": "v2/ThreadListResponse", "thread/read": "v2/ThreadReadResponse",
         "thread/start": "v2/ThreadStartResponse", "thread/resume": "v2/ThreadResumeResponse",
+        "thread/inject_items": "v2/ThreadInjectItemsResponse",
         "turn/start": "v2/TurnStartResponse", "turn/interrupt": "v2/TurnInterruptResponse", "model/list": "v2/ModelListResponse"
     ]
 

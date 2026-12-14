@@ -56,7 +56,7 @@ extension Store {
                 if !item.path.hasPrefix("/") || item.path.utf8.count > 4096 || item.name.isEmpty || item.name.count > 200 ||
                     (SecureFiles.canonicalPath(item.path, allowMissingLeaf: true) ??
                      URL(fileURLWithPath: item.path).standardizedFileURL.path) != item.path ||
-                    item.profileID.map({ !possibleProfiles.contains($0) }) == true {
+                    [item.profileID, item.backupProfileID].compactMap({ $0 }).contains(where: { !possibleProfiles.contains($0) }) {
                     errors.append("projectBinding:" + item.id.uuidString)
                 }
             }

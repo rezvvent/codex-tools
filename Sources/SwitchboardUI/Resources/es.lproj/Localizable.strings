@@ -137,6 +137,9 @@
 "Connected. The initial quota was requested." = "Conectado. Se solicitó la cuota inicial.";
 "Continue" = "Continuar";
 "Continue here" = "Continuar aquí";
+"Continue on another account" = "Continuar con otra cuenta";
+"Choose a connected account allowed by the project binding." = "Elige una cuenta conectada permitida por la vinculación del proyecto.";
+"Open continued chat" = "Abrir la continuación";
 "Copy key" = "Copiar clave";
 "Corporate API proxy" = "Proxy de API corporativo";
 "Create separate profile" = "Crear un perfil aparte";
@@ -543,7 +546,11 @@
 "Version could not be verified. Use the manual setup below." = "No se pudo comprobar la versión. Usa la configuración manual de abajo.";
 "View Git diff" = "Ver diferencias de Git";
 "VS Code was not found." = "No se encontró VS Code.";
-"Wait for the original profile’s quota recovery to be confirmed." = "Espera a que se confirme la recuperación de la cuota del perfil original.";
+"The profile has reached its usage limit." = "El perfil ha alcanzado su límite de uso.";
+"Automatic continuation on quota" = "Continuación automática al alcanzar el límite";
+"Use this account when a built-in chat or a Codex CLI session started through Switchboard reaches its quota." = "Usa esta cuenta cuando un chat integrado o una sesión de Codex CLI iniciada desde Switchboard alcance su cuota.";
+"Continuing automatically…" = "Continuando automáticamente…";
+"Automatic continuation stopped" = "Continuación automática detenida";
 "Waiting for sign-in in your browser" = "Esperando el inicio de sesión en el navegador";
 "Warning threshold" = "Umbral de aviso";
 "Window values are absent." = "Faltan los valores de las ventanas.";
